@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Patient Status at a Glance — Kuwait Hospital L&D</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600;700;800&display=swap');
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #eef3f8; font-family: 'Fira Sans','Segoe UI',system-ui,sans-serif; }
+
+  /* #stage clips to the browser viewport; #app is scaled to fit inside it
+     (see fitToScreen()) so the board shows whole on one screen -
+     21"/22"/27" monitors included - with no scrolling. */
+  #stage { width: 100vw; height: 100vh; overflow: hidden; position: relative; }
+  #app { position: absolute; top: 0; left: 0; transform-origin: top left; }
+
+  /* ---------- TV board (namespaced under .tv-root) ---------- */
+  .tv-root { width: 100%; }
+  .tv-root .header-bar {
+    padding: 16px 30px; display: flex; align-items: center; justify-content: space-between;
+    background: linear-gradient(90deg, #0b3d63, #124b7a); border-bottom: 4px solid #3fa9f5;
+    position: relative;
+  }
+  .tv-root .header-left { display: flex; align-items: center; gap: 14px; }
+  .tv-root .logo-box { width: 44px; height: 38px; border-radius: 9px; background: #fff; display: flex; align-items: center; justify-content: center; padding: 4px; }
+  .tv-root .logo-box img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .tv-root .header-left h1 { color: #fff; font-size: 22px; font-weight: 800; margin: 0; }
+  .tv-root .header-left p { color: #8fc4f0; font-size: 12px; font-weight: 600; margin: 2px 0 0; letter-spacing: .03em; }
+  .tv-root .clock { font-family: monospace; font-size: 26px; font-weight: 700; color: #fff; background: #082a46; padding: 4px 14px; border-radius: 8px; display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+  .tv-root .clock-ampm { font-size: 0.5em; color: #8fc4f0; font-weight: 700; }
+  .tv-root .status-strip { padding: 5px 30px; display: flex; justify-content: space-between; color: #8fc4f0; font-size: 11px; font-weight: 600; background: #0b3d63; }
+  .tv-root .pulse { width: 8px; height: 8px; border-radius: 50%; background: #35d07f; display: inline-block; margin-right: 6px; }
+  .tv-root .pulse.warn { background: #e8b84b; }
+
+  .tv-root .grid { padding: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .tv-root .card {
+    background: #fff; border: 1px solid #e3e8ee; border-radius: 10px; padding: 12px 16px;
+    display: flex; flex-direction: column; box-shadow: 0 1px 4px rgba(15,23,42,.08); gap: 6px; min-height: 380px;
+  }
+  .tv-root .card-hd { display: flex; align-items: center; justify-content: space-between; }
+  .tv-root .room-num { font-weight: 800; font-size: 28px; color: #0b3d63; display: flex; align-items: center; gap: 8px; }
+  .tv-root .room-sub { font-size: 10px; font-weight: 700; color: #9aabbb; margin-top: -4px; }
+  .tv-root .riskdot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  .tv-root .riskbadge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; border-radius: 6px; font-size: 12px; font-weight: 700; }
+  .tv-root .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+
+  .tv-root .stepper { display: flex; align-items: center; padding: 2px; }
+  .tv-root .step { display: flex; flex-direction: column; align-items: center; gap: 3px; flex-shrink: 0; }
+  .tv-root .step-dot { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid #c7d2dc; display: block; }
+  .tv-root .step-dot.on { border-color: #3fa9f5; background: #3fa9f5; }
+  .tv-root .step-dot.cur { border-color: #0b3d63; background: #0b3d63; box-shadow: 0 0 0 3px #dbeafe; }
+  .tv-root .step-label { font-size: 8px; font-weight: 700; color: #aab4c0; letter-spacing: .02em; white-space: nowrap; }
+  .tv-root .step-label.cur { color: #0b3d63; }
+  .tv-root .step-line { flex: 1; height: 3px; background: #dde3ea; margin: 0 2px 13px; border-radius: 2px; }
+  .tv-root .step-line.on { background: #3fa9f5; }
+
+  .tv-root .vitals { display: flex; gap: 8px; }
+  .tv-root .vital { background: #f7f9fc; border: 1px solid #e9edf2; border-radius: 8px; padding: 7px 12px; flex: 1; min-width: 0; }
+  .tv-root .vital label { display: block; font-size: 11px; font-weight: 700; color: #9aabbb; text-transform: uppercase; }
+  .tv-root .v { font-size: 21px; color: #1e293b; font-weight: 700; line-height: 1.25; }
+
+  .tv-root .line1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .tv-root .diag { font-size: 16px; font-weight: 700; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tv-root .allergy { flex-shrink: 0; background: #fad4d4; color: #8a1f1f; font-size: 12px; font-weight: 700; padding: 4px 11px; border-radius: 5px; }
+
+  .tv-root .fgrid { display: flex; flex-direction: column; flex: 1; gap: 8px; min-height: 0; }
+  .tv-root .f { background: #f7f9fc; border: 1px solid #e9edf2; border-radius: 8px; padding: 10px 14px; flex: 1; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+  .tv-root .f label { display: block; font-size: 12px; font-weight: 700; color: #9aabbb; text-transform: uppercase; margin-bottom: 4px; }
+  .tv-root .frow { display: flex; gap: 8px; flex: 1; }
+
+  .tv-root .babypill { display: flex; align-items: center; gap: 8px; background: #f1f5f9; color: #475569; border-radius: 8px; padding: 8px 14px; font-size: 16px; }
+  .tv-root .babypill-label { font-weight: 800; font-size: 12px; letter-spacing: .03em; }
+
+  .tv-root .foot { display: flex; align-items: center; gap: 12px; }
+  .tv-root .avatar { width: 40px; height: 40px; border-radius: 50%; background: #0b3d63; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; flex-shrink: 0; }
+  .tv-root .foot-who { font-size: 15px; font-weight: 700; color: #1e293b; }
+  .tv-root .foot-remarks { font-size: 14px; color: #6b8aa6; font-style: italic; }
+  .tv-root .foot-admit { font-size: 11px; color: #9aabbb; font-weight: 600; margin-top: 1px; }
+
+  .tv-root .card-free { background: #eef1f4; border: 1px dashed #c7d0db; align-items: center; justify-content: center; text-align: center; }
+  .tv-root .free-room { font-weight: 800; font-size: 38px; color: #9aa5b1; }
+  .tv-root .free-l1 { font-size: 22px; font-weight: 700; color: #aab2bb; }
+  .tv-root .free-l2 { font-size: 14px; font-style: italic; color: #9aa5b1; }
+  .tv-root .card-cleaning { background: #fdf6e8; border: 1px dashed #e9c67f; }
+  .tv-root .free-room-cleaning { color: #d8a53d; }
+  .tv-root .free-l1-clean { color: #b9770e; }
+</style>
+</head>
+<body>
+
+<div id="stage"><div id="app"></div></div>
+
+<script>
+/* =====================================================================
+   LIVE DEPLOYMENT CONFIG
+   Fill these in once the two Power Automate flows exist (see the
+   deployment README for the exact flow recipe). Until then the page
+   runs fully offline on localStorage, same as the demo.
+   Keep these identical to the matching config block in entry.html.
+   ===================================================================== */
+const SAVE_ENDPOINT = ""; // e.g. "https://prod-00.northcentralus.logic.azure.com:443/workflows/.../triggers/manual/paths/invoke?..."
+const DATA_ENDPOINT = ""; // the "Get Rooms" flow's HTTP URL
+const POLL_INTERVAL_MS = 60000; // how often this page re-polls DATA_ENDPOINT
+/* ===================================================================== */
+
+const STAGES = ["Admit", "Early Labor", "Active", "Pushing", "Delivered"];
+const ROOMS = ["371", "372", "373", "374", "375", "376"];
+const RISK_DOT = { high: "#c0392b", med: "#b9770e", low: "#1e8449" };
+const RISK_BADGE = {
+  high: { bg: "#fad4d4", fg: "#8a1f1f", dot: "#c0392b", label: "HIGH" },
+  med:  { bg: "#fbe6b8", fg: "#8a5a00", dot: "#b9770e", label: "MED" },
+  low:  { bg: "#d6f3e1", fg: "#1e8449", dot: "#1e8449", label: "LOW" },
+};
+const BABY_COLOR = {
+  M: { bg: "#dbeafe", fg: "#1d4ed8", dot: "#3b82f6" },
+  F: { bg: "#fce7f3", fg: "#be185d", dot: "#ec4899" },
+};
+
+function blankRoom(room) {
+  return {
+    room, ipRoomNo: "", mrn: "", age: "",
+    gbs: "", bloodType: "",
+    admissionDate: "", admissionTime: "",
+    diagnosisText: "", diagnosisFlags: [],
+    fallRisk: "", allergy: "",
+    obsDoctor: "", visitingDoctorName: "", nurse: "",
+    findings: "",
+    anesthesiaDoctor: "", epiduralTime: "",
+    remarks: "",
+    babySex: "", babyHidden: false, babyBornDate: "", babyBornTime: "",
+    laborStage: "", roomStatus: "", locked: false,
+  };
+}
+
+// ---------- Excel row -> internal room object ----------
+// Must match the PatientStatus.xlsx "Rooms" table's column headers exactly
+// (see the deployment README for the full schema).
+function rowToRoom(row) {
+  const b = (v) => v === true || v === "TRUE" || v === "true" || v === 1 || v === "1";
+  return {
+    room: String(row.Room ?? "").trim(),
+    ipRoomNo: row.IPRoomNo || "", mrn: row.MRN || "", age: row.Age || "",
+    gbs: row.GBS || "", bloodType: row.BloodType || "",
+    admissionDate: row.AdmissionDate || "", admissionTime: row.AdmissionTime || "",
+    diagnosisText: row.DiagnosisText || "",
+    diagnosisFlags: row.DiagnosisFlags ? String(row.DiagnosisFlags).split(",").map((s) => s.trim()).filter(Boolean) : [],
+    fallRisk: row.FallRisk || "", allergy: row.Allergy || "",
+    obsDoctor: row.ObsDoctor || "", visitingDoctorName: row.VisitingDoctorName || "", nurse: row.Nurse || "",
+    findings: row.Findings || "",
+    anesthesiaDoctor: row.AnesthesiaDoctor || "", epiduralTime: row.EpiduralTime || "",
+    remarks: row.Remarks || "",
+    babySex: row.BabySex || "", babyHidden: b(row.BabyHidden),
+    babyBornDate: row.BabyBornDate || "", babyBornTime: row.BabyBornTime || "",
+    laborStage: row.LaborStage || "", roomStatus: row.RoomStatus || "", locked: b(row.Locked),
+  };
+}
+
+// ---------- shared state ----------
+// byRoom is this browser's working copy, backed by localStorage so the
+// board survives a reload / brief network blip; once DATA_ENDPOINT is
+// configured it also polls the shared PatientStatus.xlsx on OneDrive,
+// which is what makes Entry -> TV reflection work across devices.
+const STORAGE_KEY = "khPatientStatusData";
+function loadLocal() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const saved = raw ? JSON.parse(raw) : {};
+    const merged = {};
+    ROOMS.forEach((room) => { merged[room] = { ...blankRoom(room), ...(saved[room] || {}) }; });
+    return merged;
+  } catch (e) {
+    const fresh = {};
+    ROOMS.forEach((room) => { fresh[room] = blankRoom(room); });
+    return fresh;
+  }
+}
+function saveLocal() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(byRoom)); } catch (e) { /* ignore */ }
+}
+
+let byRoom = loadLocal();
+let syncConfigured = !!(SAVE_ENDPOINT && DATA_ENDPOINT);
+let syncOk = false;
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+}
+function fmtDMY(iso) {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-");
+  if (!y || !m || !d) return iso;
+  return `${d}/${m}/${y}`;
+}
+
+function diagnosisDisplay(d) {
+  const parts = [];
+  if (d.diagnosisText) parts.push(d.diagnosisText);
+  if (d.diagnosisFlags && d.diagnosisFlags.length) parts.push(d.diagnosisFlags.join(", "));
+  return parts.join(" — ") || "—";
+}
+function doctorNurseDisplay(d) {
+  let doc = d.obsDoctor || "—";
+  if (d.obsDoctor === "VISITING DOCTOR") doc = "Visiting Dr." + (d.visitingDoctorName ? " " + d.visitingDoctorName : "");
+  return `${doc} / ${d.nurse || "—"}`;
+}
+function epiduralDisplay(d) {
+  if (!d.anesthesiaDoctor && !d.epiduralTime) return "Not placed";
+  return [d.anesthesiaDoctor, d.epiduralTime].filter(Boolean).join(" @ ");
+}
+function admissionDisplay(d) {
+  if (!d.admissionDate && !d.admissionTime) return "—";
+  return [fmtDMY(d.admissionDate), d.admissionTime].filter(Boolean).join("  ");
+}
+function babyDisplay(d) {
+  if (d.babyHidden) return "";
+  const sex = d.babySex === "M" ? "Boy" : d.babySex === "F" ? "Girl" : "";
+  if (!sex && !d.babyBornDate && !d.babyBornTime) return "";
+  return [sex, d.babyBornDate && `Born ${fmtDMY(d.babyBornDate)}`, d.babyBornTime].filter(Boolean).join(", ");
+}
+
+// ---------- sync wiring ----------
+async function pollData() {
+  if (!syncConfigured) { render(); return; }
+  try {
+    const res = await fetch(DATA_ENDPOINT, { method: "POST" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const payload = await res.json();
+    const rows = Array.isArray(payload) ? payload : (payload.value || payload.rows || []);
+    rows.forEach((row) => {
+      const room = String(row.Room ?? "").trim();
+      if (!ROOMS.includes(room)) return;
+      byRoom[room] = rowToRoom(row);
+    });
+    syncOk = true;
+    saveLocal();
+  } catch (e) {
+    console.error("rooms poll failed", e);
+    syncOk = false;
+  }
+  render();
+}
+
+// ---------- clock ----------
+function tickClock() {
+  const now = new Date();
+  let h = now.getHours();
+  const ampm = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  const hh = String(h).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  const ss = String(now.getSeconds()).padStart(2, "0");
+  const t = document.getElementById("tv-clock-time"); if (t) t.textContent = `${hh}:${mm}:${ss}`;
+  const a = document.getElementById("tv-clock-ampm"); if (a) a.textContent = ampm;
+}
+setInterval(tickClock, 1000);
+
+// ---------- TV view ----------
+function tvStepperHtml(stage) {
+  const idx = Math.max(0, STAGES.findIndex((s) => s.toLowerCase() === String(stage || "").toLowerCase()));
+  let html = `<div class="stepper">`;
+  STAGES.forEach((label, i) => {
+    if (i > 0) html += `<div class="step-line ${i <= idx ? "on" : ""}"></div>`;
+    html += `<div class="step">
+      <span class="step-dot ${i <= idx ? "on" : ""} ${i === idx ? "cur" : ""}"></span>
+      <span class="step-label ${i === idx ? "cur" : ""}">${label.toUpperCase()}</span>
+    </div>`;
+  });
+  html += `</div>`;
+  return html;
+}
+
+function tvHtml() {
+  const now = new Date();
+  const dateLabel = now.toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" }).toUpperCase();
+
+  let cards = "";
+  ROOMS.forEach((room) => {
+    const d = byRoom[room];
+    const free = !String(d.mrn || "").trim();
+    const needsCleaning = free && d.roomStatus === "cleaning";
+    if (needsCleaning) {
+      cards += `<div class="card card-free card-cleaning">
+        <div class="free-room free-room-cleaning">${room}</div>
+        <div class="free-l1 free-l1-clean">NEEDS CLEANING</div>
+        <div class="free-l2">Housekeeping notified &middot; awaiting cleaning</div>
+      </div>`;
+      return;
+    }
+    if (free) {
+      cards += `<div class="card card-free">
+        <div class="free-room">${room}</div>
+        <div class="free-l1">ROOM FREE</div>
+        <div class="free-l2">Ready for admission &middot; Housekeeping cleared</div>
+        ${d.remarks ? `<div style="font-size:13px;color:#9aa5b1;">${esc(d.remarks)}</div>` : ""}
+      </div>`;
+      return;
+    }
+    const riskKey = String(d.fallRisk || "").toLowerCase();
+    const accent = RISK_DOT[riskKey];
+    const badge = RISK_BADGE[riskKey];
+    const babyCfg = BABY_COLOR[d.babySex];
+    const baby = babyDisplay(d);
+    const initials = String(d.nurse || d.obsDoctor || "").replace(/^RN |^DR\./, "").trim().split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase() || "—";
+
+    cards += `<div class="card">
+      <div class="card-hd">
+        <div>
+          <div class="room-num">${room}${accent ? `<span class="riskdot" style="background:${accent}"></span>` : ""}</div>
+          ${d.ipRoomNo ? `<div class="room-sub">IP ROOM ${esc(d.ipRoomNo)}</div>` : ""}
+        </div>
+        ${badge ? `<span class="riskbadge" style="background:${badge.bg};color:${badge.fg}"><span class="dot" style="background:${badge.dot}"></span>${badge.label}</span>` : ""}
+      </div>
+      ${tvStepperHtml(d.laborStage)}
+      <div class="vitals">
+        <div class="vital"><label>MRN</label><div class="v">${esc(d.mrn) || "—"}</div></div>
+        <div class="vital"><label>Age</label><div class="v">${esc(d.age) || "—"}</div></div>
+        <div class="vital"><label>Blood</label><div class="v">${esc(d.bloodType) || "—"}</div></div>
+        <div class="vital"><label>GBS</label><div class="v">${esc(d.gbs) || "—"}</div></div>
+      </div>
+      <div class="line1">
+        <span class="diag" title="${esc(diagnosisDisplay(d))}">${esc(diagnosisDisplay(d))}</span>
+        <span class="allergy">${esc(d.allergy) || "NKDA"}</span>
+      </div>
+      <div class="frow">
+        <div class="f" style="flex:2"><label>Findings</label><div class="v" style="font-size:13px">${esc(d.findings) || "—"}</div></div>
+        <div class="f"><label>Epidural</label><div class="v" style="font-size:13px">${esc(epiduralDisplay(d))}</div></div>
+      </div>
+      ${baby ? `<div class="babypill" style="${babyCfg ? `background:${babyCfg.bg};color:${babyCfg.fg}` : ""}">${babyCfg ? `<span class="dot" style="background:${babyCfg.dot}"></span>` : ""}<span class="babypill-label">BABY</span><span>${esc(baby)}</span></div>` : ""}
+      <div class="foot">
+        <div class="avatar">${initials}</div>
+        <div>
+          <div class="foot-who">${esc(doctorNurseDisplay(d))}</div>
+          <div class="foot-admit">Admitted ${esc(admissionDisplay(d))}</div>
+          <div class="foot-remarks">${esc(d.remarks) || ""}</div>
+        </div>
+      </div>
+    </div>`;
+  });
+
+  const statusText = !syncConfigured
+    ? "OFFLINE MODE (sync not configured)"
+    : syncOk ? "LIVE &middot; SYNCED WITH ENTRY FORM" : "SYNC ISSUE - RETRYING…";
+
+  return `
+    <div class="tv-root">
+      <header class="header-bar">
+        <div class="header-left">
+          <div class="logo-box"><img src="kh-logo.png" alt="Kuwait Hospital" /></div>
+          <div><h1>PATIENT STATUS AT A GLANCE</h1><p>LABOR &amp; DELIVERY WARD &middot; KUWAIT HOSPITAL &middot; STAGE TRACKER VIEW</p></div>
+        </div>
+        <div class="clock"><span id="tv-clock-time"></span> <span id="tv-clock-ampm" class="clock-ampm"></span></div>
+      </header>
+      <div class="status-strip">
+        <div><span class="pulse ${syncConfigured && !syncOk ? "warn" : ""}"></span>${statusText}</div>
+        <div>${dateLabel}</div>
+      </div>
+      <div class="grid">${cards}</div>
+    </div>`;
+}
+
+function render() {
+  document.getElementById("app").innerHTML = tvHtml();
+  tickClock();
+  fitToScreen();
+}
+
+// ---------- fit-to-screen scaling ----------
+// The board is laid out at a fixed reference width, then scaled (and
+// centered) to fit whatever monitor it's shown on - 21"/22"/27", any
+// resolution - so all 6 rooms are visible at once with no scrolling.
+const DESIGN_WIDTH = 1700;
+function fitToScreen() {
+  const el = document.getElementById("app");
+  const stage = document.getElementById("stage");
+  if (!el || !stage) return;
+  el.style.transform = "none";
+  el.style.width = DESIGN_WIDTH + "px";
+  const naturalH = el.scrollHeight;
+  const availW = stage.clientWidth;
+  const availH = stage.clientHeight;
+  const scale = Math.min(availW / DESIGN_WIDTH, availH / naturalH);
+  const scaledW = DESIGN_WIDTH * scale;
+  const scaledH = naturalH * scale;
+  el.style.transform = `scale(${scale})`;
+  el.style.left = Math.max(0, (availW - scaledW) / 2) + "px";
+  el.style.top = Math.max(0, (availH - scaledH) / 2) + "px";
+}
+let fitResizeTimer;
+window.addEventListener("resize", () => {
+  clearTimeout(fitResizeTimer);
+  fitResizeTimer = setTimeout(fitToScreen, 120);
+});
+
+render();
+if (syncConfigured) {
+  pollData();
+  setInterval(pollData, POLL_INTERVAL_MS);
+}
+</script>
+</body>
+</html>
