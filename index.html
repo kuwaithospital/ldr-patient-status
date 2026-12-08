@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Patient Status at a Glance — Kuwait Hospital L&D</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600;700;800&display=swap');
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #eef3f8; font-family: 'Fira Sans','Segoe UI',system-ui,sans-serif; }
+
+  /* #stage clips to the browser viewport below the switcher bar; #app is
+     scaled to fit inside it (see fitToScreen()) so either view shows whole
+     on one screen - 21"/22"/27" monitors included - with no scrolling. */
+  #stage { width: 100vw; overflow: hidden; position: relative; }
+  #app { position: absolute; top: 0; left: 0; transform-origin: top left; }
+
+  .switcher {
+    display: flex; gap: 0; background: #082a46; padding: 0 16px;
+  }
+  .switcher a {
+    color: #8fc4f0; text-decoration: none; font-size: 12px; font-weight: 700; letter-spacing: .03em;
+    padding: 8px 16px; border-bottom: 3px solid transparent;
+  }
+  .switcher a.active { color: #fff; border-bottom-color: #3fa9f5; }
+  .sync-note { margin-left: auto; color: #6b8aa6; font-size: 11px; font-weight: 600; align-self: center; }
+  .sync-note.warn { color: #e8b84b; }
+
+  /* ---------- TV board (namespaced under .tv-root) ---------- */
+  .tv-root { width: 100%; }
+  .tv-root .header-bar {
+    padding: 16px 30px; display: flex; align-items: center; justify-content: space-between;
+    background: linear-gradient(90deg, #0b3d63, #124b7a); border-bottom: 4px solid #3fa9f5;
+    position: relative;
+  }
+  .tv-root .header-left { display: flex; align-items: center; gap: 14px; }
+  .tv-root .logo-box { width: 44px; height: 38px; border-radius: 9px; background: #fff; display: flex; align-items: center; justify-content: center; padding: 4px; }
+  .tv-root .logo-box img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .tv-root .header-left h1 { color: #fff; font-size: 22px; font-weight: 800; margin: 0; }
+  .tv-root .header-left p { color: #8fc4f0; font-size: 12px; font-weight: 600; margin: 2px 0 0; letter-spacing: .03em; }
+  .tv-root .clock { font-family: monospace; font-size: 26px; font-weight: 700; color: #fff; background: #082a46; padding: 4px 14px; border-radius: 8px; display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+  .tv-root .clock-ampm { font-size: 0.5em; color: #8fc4f0; font-weight: 700; }
+  .tv-root .status-strip { padding: 5px 30px; display: flex; justify-content: space-between; color: #8fc4f0; font-size: 11px; font-weight: 600; background: #0b3d63; }
+  .tv-root .pulse { width: 8px; height: 8px; border-radius: 50%; background: #35d07f; display: inline-block; margin-right: 6px; }
+  .tv-root .pulse.warn { background: #e8b84b; }
+
+  .tv-root .grid { padding: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .tv-root .card {
+    background: #fff; border: 1px solid #e3e8ee; border-radius: 10px; padding: 12px 16px;
+    display: flex; flex-direction: column; box-shadow: 0 1px 4px rgba(15,23,42,.08); gap: 6px; min-height: 380px;
+  }
+  .tv-root .card-hd { display: flex; align-items: center; justify-content: space-between; }
+  .tv-root .room-num { font-weight: 800; font-size: 28px; color: #0b3d63; display: flex; align-items: center; gap: 8px; }
+  .tv-root .room-sub { font-size: 10px; font-weight: 700; color: #9aabbb; margin-top: -4px; }
+  .tv-root .riskdot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  .tv-root .riskbadge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; border-radius: 6px; font-size: 12px; font-weight: 700; }
+  .tv-root .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+
+  .tv-root .stepper { display: flex; align-items: center; padding: 2px; }
+  .tv-root .step { display: flex; flex-direction: column; align-items: center; gap: 3px; flex-shrink: 0; }
+  .tv-root .step-dot { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid #c7d2dc; display: block; }
+  .tv-root .step-dot.on { border-color: #3fa9f5; background: #3fa9f5; }
+  .tv-root .step-dot.cur { border-color: #0b3d63; background: #0b3d63; box-shadow: 0 0 0 3px #dbeafe; }
+  .tv-root .step-label { font-size: 8px; font-weight: 700; color: #aab4c0; letter-spacing: .02em; white-space: nowrap; }
+  .tv-root .step-label.cur { color: #0b3d63; }
+  .tv-root .step-line { flex: 1; height: 3px; background: #dde3ea; margin: 0 2px 13px; border-radius: 2px; }
+  .tv-root .step-line.on { background: #3fa9f5; }
+
+  .tv-root .vitals { display: flex; gap: 8px; }
+  .tv-root .vital { background: #f7f9fc; border: 1px solid #e9edf2; border-radius: 8px; padding: 7px 12px; flex: 1; min-width: 0; }
+  .tv-root .vital label { display: block; font-size: 11px; font-weight: 700; color: #9aabbb; text-transform: uppercase; }
+  .tv-root .v { font-size: 21px; color: #1e293b; font-weight: 700; line-height: 1.25; }
+
+  .tv-root .line1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .tv-root .diag { font-size: 16px; font-weight: 700; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tv-root .allergy { flex-shrink: 0; background: #fad4d4; color: #8a1f1f; font-size: 12px; font-weight: 700; padding: 4px 11px; border-radius: 5px; }
+
+  .tv-root .fgrid { display: flex; flex-direction: column; flex: 1; gap: 8px; min-height: 0; }
+  .tv-root .f { background: #f7f9fc; border: 1px solid #e9edf2; border-radius: 8px; padding: 10px 14px; flex: 1; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+  .tv-root .f label { display: block; font-size: 12px; font-weight: 700; color: #9aabbb; text-transform: uppercase; margin-bottom: 4px; }
+  .tv-root .frow { display: flex; gap: 8px; flex: 1; }
+
+  .tv-root .babypill { display: flex; align-items: center; gap: 8px; background: #f1f5f9; color: #475569; border-radius: 8px; padding: 8px 14px; font-size: 16px; }
+  .tv-root .babypill-label { font-weight: 800; font-size: 12px; letter-spacing: .03em; }
+
+  .tv-root .foot { display: flex; align-items: center; gap: 12px; }
+  .tv-root .avatar { width: 40px; height: 40px; border-radius: 50%; background: #0b3d63; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; flex-shrink: 0; }
+  .tv-root .foot-who { font-size: 15px; font-weight: 700; color: #1e293b; }
+  .tv-root .foot-remarks { font-size: 14px; color: #6b8aa6; font-style: italic; }
+  .tv-root .foot-admit { font-size: 11px; color: #9aabbb; font-weight: 600; margin-top: 1px; }
+
+  .tv-root .card-free { background: #eef1f4; border: 1px dashed #c7d0db; align-items: center; justify-content: center; text-align: center; }
+  .tv-root .free-room { font-weight: 800; font-size: 38px; color: #9aa5b1; }
+  .tv-root .free-l1 { font-size: 22px; font-weight: 700; color: #aab2bb; }
+  .tv-root .free-l2 { font-size: 14px; font-style: italic; color: #9aa5b1; }
+  .tv-root .card-cleaning { background: #fdf6e8; border: 1px dashed #e9c67f; }
+  .tv-root .free-room-cleaning { color: #d8a53d; }
+  .tv-root .free-l1-clean { color: #b9770e; }
+
+  /* ---------- Entry form (namespaced under .entry-root) ---------- */
+  .entry-root { width: 100%; }
+  .entry-root .header-bar {
+    padding: 16px 30px; display: flex; align-items: center; justify-content: space-between;
+    background: linear-gradient(90deg, #0b3d63, #124b7a); border-bottom: 4px solid #3fa9f5;
+    position: relative;
+  }
+  .entry-root .header-left { display: flex; align-items: center; gap: 14px; }
+  .entry-root .logo-box { width: 44px; height: 38px; border-radius: 9px; background: #fff; display: flex; align-items: center; justify-content: center; padding: 4px; }
+  .entry-root .logo-box img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .entry-root .header-left h1 { color: #fff; font-size: 22px; font-weight: 800; margin: 0; }
+  .entry-root .header-left p { color: #8fc4f0; font-size: 12px; font-weight: 600; margin: 2px 0 0; letter-spacing: .03em; }
+  .entry-root .clock { font-family: monospace; font-size: 20px; font-weight: 700; color: #fff; background: #082a46; padding: 4px 14px; border-radius: 8px; display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+  .entry-root .clock-ampm { font-size: 0.6em; color: #bfe0fb; font-weight: 700; }
+
+  .entry-root .grid { padding: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .entry-root .card {
+    background: #fff; border: 1px solid #e3e8ee; border-radius: 10px; padding: 12px 16px;
+    display: flex; flex-direction: column; box-shadow: 0 1px 4px rgba(15,23,42,.08); gap: 6px; min-height: 380px;
+  }
+  .entry-root .card-hd { display: flex; align-items: center; justify-content: space-between; }
+  .entry-root .room-num { font-weight: 800; font-size: 28px; color: #0b3d63; }
+  .entry-root .room-sub { font-size: 10px; font-weight: 700; color: #9aabbb; margin-top: -2px; }
+  .entry-root .tag { display: block; font-size: 10px; font-weight: 700; margin-top: 2px; }
+  .entry-root .tag-occ { color: #1e8449; } .entry-root .tag-free { color: #8b95a1; }
+
+  .entry-root .stepper { display: flex; align-items: center; padding: 2px; }
+  .entry-root .step { display: flex; flex-direction: column; align-items: center; gap: 3px; flex-shrink: 0; background: none; border: none; cursor: pointer; padding: 2px; font-family: inherit; }
+  .entry-root .step-dot { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid #c7d2dc; display: block; }
+  .entry-root .step-dot.on { border-color: #3fa9f5; background: #3fa9f5; }
+  .entry-root .step-dot.cur { border-color: #0b3d63; background: #0b3d63; box-shadow: 0 0 0 3px #dbeafe; }
+  .entry-root .step-label { font-size: 8px; font-weight: 700; color: #aab4c0; letter-spacing: .02em; white-space: nowrap; }
+  .entry-root .step-label.cur { color: #0b3d63; }
+  .entry-root .step-line { flex: 1; height: 3px; background: #dde3ea; margin: 0 2px 13px; border-radius: 2px; }
+  .entry-root .step-line.on { background: #3fa9f5; }
+
+  .entry-root .f { background: #f7f9fc; border: 1px solid #e9edf2; border-radius: 7px; padding: 6px 11px; flex: 1; min-width: 0; }
+  .entry-root .f label { display: block; font-size: 10px; font-weight: 700; color: #9aabbb; text-transform: uppercase; margin-bottom: 2px; }
+  .entry-root .frow { display: flex; gap: 6px; }
+
+  .entry-root .btn { font-weight: 700; font-size: 13px; border-radius: 7px; padding: 7px 16px; cursor: pointer; border: none; }
+  .entry-root .btn-save { background: #1e8449; color: #fff; }
+  .entry-root .btn-save:disabled { opacity: .6; cursor: default; }
+  .entry-root .btn-edit { background: #fff; border: 1px solid #a9c6e8; color: #0b3d63; }
+  .entry-root .btn-free { background: #fff; border: 1px solid #d8dde3; color: #6b8aa6; }
+  .entry-root .hd-btns { display: flex; gap: 6px; }
+  .entry-root .btn-discharge { background: #fff; border: 1px solid #f3b8b8; color: #c0392b; }
+  .entry-root .btn-clean { background: #b9770e; color: #fff; }
+
+  .entry-root input.cell, .entry-root select.cell, .entry-root textarea.cell {
+    font-size: 14px; color: #1e293b; font-weight: 600; border: none; background: transparent; padding: 0;
+    width: 100%; font-family: inherit;
+  }
+  .entry-root input.cell:focus, .entry-root select.cell:focus, .entry-root textarea.cell:focus { outline: 2px solid #3fa9f5; outline-offset: 2px; border-radius: 4px; }
+  .entry-root select.cell { border-radius: 6px; padding: 3px 4px; font-size: 12.5px; }
+  .entry-root textarea.cell { resize: vertical; min-height: 40px; font-weight: 500; font-size: 13px; }
+
+  .entry-root .timepick { display: flex; align-items: center; gap: 4px; }
+  .entry-root .timepick select.cell { width: auto; flex: 1; }
+  .entry-root .timepick span { color: #9aabbb; font-weight: 700; }
+
+  .entry-root .chiprow { display: flex; gap: 6px; }
+  .entry-root .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; border: 1.5px solid #d8dde3; border-radius: 999px; padding: 3px 9px; background: #fff; color: #6b7280; cursor: pointer; }
+  .entry-root .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+
+  .entry-root .flagbox { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+  .entry-root .flag { font-size: 10.5px; font-weight: 700; border: 1.3px solid #d8dde3; border-radius: 6px; padding: 3px 7px; background: #fff; color: #6b7280; cursor: pointer; user-select: none; }
+  .entry-root .flag.on { background: #0b3d63; border-color: #0b3d63; color: #fff; }
+
+  .entry-root .hidewrap { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: #6b7280; cursor: pointer; margin-left: auto; }
+  .entry-root .hidewrap input { margin: 0; }
+  .entry-root .vdoc-input { margin-top: 4px; }
+
+  .entry-root .card-free { align-items: center; justify-content: center; text-align: center; background: #eef1f4; border: 1px dashed #c7d0db; }
+  .entry-root .free-l1 { font-size: 22px; font-weight: 700; color: #aab2bb; }
+  .entry-root .free-l2 { font-size: 15px; font-style: italic; color: #9aa5b1; }
+  .entry-root .free-remark-input {
+    margin-top: 6px; width: 85%; text-align: center; font-size: 12px; color: #6b7280;
+    border: 1px dashed #c7d0db; border-radius: 6px; padding: 5px 9px; background: #fff; font-family: inherit;
+  }
+  .entry-root .card-cleaning { background: #fdf6e8; border: 1px dashed #e9c67f; }
+  .entry-root .room-cleaning { color: #b9770e; }
+  .entry-root .tag-cleaning { color: #b9770e; }
+  .entry-root .free-l1-clean { color: #b9770e; }
+
+  .entry-root .status-line { padding: 6px 30px; font-size: 12px; font-weight: 600; }
+  .entry-root .status-ok { color: #1e8449; background: #e1f3e6; }
+  .entry-root .status-err { color: #8a1f1f; background: #fad4d4; }
+
+  .entry-root .ro-grid { display: flex; flex-direction: column; gap: 6px; }
+  .entry-root .ro-row { display: flex; gap: 6px; }
+  .entry-root .ro-cell { background: #f7f9fc; border: 1px solid #e9edf2; border-radius: 7px; padding: 6px 11px; flex: 1; min-width: 0; }
+  .entry-root .ro-cell label { display: block; font-size: 10px; font-weight: 700; color: #9aabbb; text-transform: uppercase; margin-bottom: 2px; }
+  .entry-root .ro-v { font-size: 13.5px; font-weight: 600; color: #1e293b; overflow-wrap: break-word; }
+
+  .toast {
+    margin: 8px 30px 0; background: #0b3d63; color: #fff; font-size: 13px; font-weight: 600;
+    border-radius: 8px; padding: 9px 14px; display: flex; align-items: center; gap: 8px;
+  }
+  .toast.warn { background: #b9770e; }
+  .toast-dot { width: 8px; height: 8px; border-radius: 50%; background: #3fa9f5; flex-shrink: 0; }
+  .toast-close { margin-left: auto; background: none; border: none; color: #bfe0fb; font-size: 17px; line-height: 1; cursor: pointer; padding: 0 2px; }
+</style>
+</head>
+<body>
+
+<div class="switcher" id="switcher"></div>
+<div id="stage"><div id="app"></div></div>
+
+<script>
+/* =====================================================================
+   LIVE DEPLOYMENT CONFIG
+   Fill these in once the two Power Automate flows exist (see the
+   deployment README for the exact flow recipe). Until then the page
+   runs fully offline on localStorage, same as the demo.
+   ===================================================================== */
+const SAVE_ENDPOINT = ""; // e.g. "https://prod-00.northcentralus.logic.azure.com:443/workflows/.../triggers/manual/paths/invoke?..."
+const DATA_ENDPOINT = ""; // the "Get Rooms" flow's HTTP URL
+const POLL_INTERVAL_MS = 60000; // how often the TV board re-polls DATA_ENDPOINT
+/* ===================================================================== */
+
+const STAGES = ["Admit", "Early Labor", "Active", "Pushing", "Delivered"];
+const ROOMS = ["371", "372", "373", "374", "375", "376"];
+const RISK_DOT = { high: "#c0392b", med: "#b9770e", low: "#1e8449" };
+const RISK_BADGE = {
+  high: { bg: "#fad4d4", fg: "#8a1f1f", dot: "#c0392b", label: "HIGH" },
+  med:  { bg: "#fbe6b8", fg: "#8a5a00", dot: "#b9770e", label: "MED" },
+  low:  { bg: "#d6f3e1", fg: "#1e8449", dot: "#1e8449", label: "LOW" },
+};
+const BABY_COLOR = {
+  M: { bg: "#dbeafe", fg: "#1d4ed8", dot: "#3b82f6" },
+  F: { bg: "#fce7f3", fg: "#be185d", dot: "#ec4899" },
+};
+const GBS_OPTIONS = ["Positive", "Negative", "Unknown"];
+const BLOOD_TYPES = ["A+", "A-", "AB+", "AB-", "B+", "B-", "O+", "O-"];
+const DIAGNOSIS_FLAGS = ["IOL", "IN LABOUR", "EARLY IN LABOUR", "VBAC", "PREVIOUS CS", "BRONCHIAL ASTHMA", "GDM ON DIET", "PRE-ECLAMPSIA", "SEVERE"];
+const OBS_DOCTORS = ["DR.HADEEL", "DR.ABEER", "DR.AMAL", "DR.MOKTHAR", "DR.TAREQ", "DR.EBTESAM", "VISITING DOCTOR"];
+const NURSES = ["RN ANTONETTE", "RN KAVITHA", "RN ALEYAMMA", "RN JYOTHI", "RN SHEELA", "RN SALINI", "RN REENA", "RN BINCY", "RN LIGI", "RN JOJI", "RN JULI", "RN PRIYA", "RN MEENA"];
+const ANESTHESIA_DOCTORS = ["DR.KHALED", "DR.DEYAA", "DR.MAGDA", "DR.FARAG", "DR.FIMSY", "DR.WALAA", "DR.JISHA", "DR.MOUSA", "DR.HESHAM", "DR.RANA", "DR.ENAS", "DR.EHSAN", "DR.SHABAN"];
+
+function blankRoom(room) {
+  return {
+    room, ipRoomNo: "", mrn: "", age: "",
+    gbs: "", bloodType: "",
+    admissionDate: "", admissionTime: "",
+    diagnosisText: "", diagnosisFlags: [],
+    fallRisk: "", allergy: "",
+    obsDoctor: "", visitingDoctorName: "", nurse: "",
+    findings: "",
+    anesthesiaDoctor: "", epiduralTime: "",
+    remarks: "",
+    babySex: "", babyHidden: false, babyBornDate: "", babyBornTime: "",
+    laborStage: "", roomStatus: "", locked: false,
+  };
+}
+
+// ---------- Excel row <-> internal room object ----------
+// Must match the PatientStatus.xlsx "Rooms" table's column headers exactly
+// (see the deployment README for the full schema).
+function rowToRoom(row) {
+  const b = (v) => v === true || v === "TRUE" || v === "true" || v === 1 || v === "1";
+  return {
+    room: String(row.Room ?? "").trim(),
+    ipRoomNo: row.IPRoomNo || "", mrn: row.MRN || "", age: row.Age || "",
+    gbs: row.GBS || "", bloodType: row.BloodType || "",
+    admissionDate: row.AdmissionDate || "", admissionTime: row.AdmissionTime || "",
+    diagnosisText: row.DiagnosisText || "",
+    diagnosisFlags: row.DiagnosisFlags ? String(row.DiagnosisFlags).split(",").map((s) => s.trim()).filter(Boolean) : [],
+    fallRisk: row.FallRisk || "", allergy: row.Allergy || "",
+    obsDoctor: row.ObsDoctor || "", visitingDoctorName: row.VisitingDoctorName || "", nurse: row.Nurse || "",
+    findings: row.Findings || "",
+    anesthesiaDoctor: row.AnesthesiaDoctor || "", epiduralTime: row.EpiduralTime || "",
+    remarks: row.Remarks || "",
+    babySex: row.BabySex || "", babyHidden: b(row.BabyHidden),
+    babyBornDate: row.BabyBornDate || "", babyBornTime: row.BabyBornTime || "",
+    laborStage: row.LaborStage || "", roomStatus: row.RoomStatus || "", locked: b(row.Locked),
+  };
+}
+function roomToRow(d) {
+  return {
+    Room: d.room, IPRoomNo: d.ipRoomNo || "", MRN: d.mrn || "", Age: d.age || "",
+    GBS: d.gbs || "", BloodType: d.bloodType || "",
+    AdmissionDate: d.admissionDate || "", AdmissionTime: d.admissionTime || "",
+    DiagnosisText: d.diagnosisText || "", DiagnosisFlags: (d.diagnosisFlags || []).join(", "),
+    FallRisk: d.fallRisk || "", Allergy: d.allergy || "",
+    ObsDoctor: d.obsDoctor || "", VisitingDoctorName: d.visitingDoctorName || "", Nurse: d.nurse || "",
+    Findings: d.findings || "",
+    AnesthesiaDoctor: d.anesthesiaDoctor || "", EpiduralTime: d.epiduralTime || "",
+    Remarks: d.remarks || "",
+    BabySex: d.babySex || "", BabyHidden: !!d.babyHidden,
+    BabyBornDate: d.babyBornDate || "", BabyBornTime: d.babyBornTime || "",
+    LaborStage: d.laborStage || "", RoomStatus: d.roomStatus || "", Locked: !!d.locked,
+  };
+}
+
+// ---------- shared state ----------
+// byRoom is this browser's working copy. It's always backed by localStorage
+// so the page survives a reload / brief network blip; once SAVE_ENDPOINT /
+// DATA_ENDPOINT are configured it also syncs with the shared
+// PatientStatus.xlsx on OneDrive, which is what makes Entry -> TV
+// reflection work across different devices.
+const STORAGE_KEY = "khPatientStatusData";
+function loadLocal() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const saved = raw ? JSON.parse(raw) : {};
+    const merged = {};
+    ROOMS.forEach((room) => { merged[room] = { ...blankRoom(room), ...(saved[room] || {}) }; });
+    return merged;
+  } catch (e) {
+    const fresh = {};
+    ROOMS.forEach((room) => { fresh[room] = blankRoom(room); });
+    return fresh;
+  }
+}
+function saveLocal() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(byRoom)); } catch (e) { /* ignore */ }
+}
+
+let byRoom = loadLocal();
+const dirtyRooms = new Set(); // rooms with unsaved local edits - don't let a poll clobber them
+let syncConfigured = !!(SAVE_ENDPOINT && DATA_ENDPOINT);
+let syncOk = false; // true once a poll/save has round-tripped successfully at least once
+let toast = null;
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+}
+function fmtDMY(iso) {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-");
+  if (!y || !m || !d) return iso;
+  return `${d}/${m}/${y}`;
+}
+function selectHtml(onchange, options, current, placeholder) {
+  let html = `<select class="cell" onchange="${onchange}">`;
+  html += `<option value="" ${!current ? "selected" : ""}>${placeholder || "—"}</option>`;
+  options.forEach((o) => { html += `<option value="${esc(o)}" ${current === o ? "selected" : ""}>${esc(o)}</option>`; });
+  html += `</select>`;
+  return html;
+}
+function timePickerHtml(room, field, value) {
+  const [h, m] = String(value || "").split(":");
+  let hOpts = "";
+  for (let i = 0; i < 24; i++) { const hh = String(i).padStart(2, "0"); hOpts += `<option value="${hh}" ${h === hh ? "selected" : ""}>${hh}</option>`; }
+  let mOpts = "";
+  for (let i = 0; i < 60; i++) { const mm = String(i).padStart(2, "0"); mOpts += `<option value="${mm}" ${m === mm ? "selected" : ""}>${mm}</option>`; }
+  return `<div class="timepick">
+    <select class="cell" onchange="setTimePart('${room}','${field}','h',this.value)"><option value="">HH</option>${hOpts}</select>
+    <span>:</span>
+    <select class="cell" onchange="setTimePart('${room}','${field}','m',this.value)"><option value="">MM</option>${mOpts}</select>
+  </div>`;
+}
+
+// ---------- combined display strings (shared by both views) ----------
+function diagnosisDisplay(d) {
+  const parts = [];
+  if (d.diagnosisText) parts.push(d.diagnosisText);
+  if (d.diagnosisFlags && d.diagnosisFlags.length) parts.push(d.diagnosisFlags.join(", "));
+  return parts.join(" — ") || "—";
+}
+function doctorNurseDisplay(d) {
+  let doc = d.obsDoctor || "—";
+  if (d.obsDoctor === "VISITING DOCTOR") doc = "Visiting Dr." + (d.visitingDoctorName ? " " + d.visitingDoctorName : "");
+  return `${doc} / ${d.nurse || "—"}`;
+}
+function epiduralDisplay(d) {
+  if (!d.anesthesiaDoctor && !d.epiduralTime) return "Not placed";
+  return [d.anesthesiaDoctor, d.epiduralTime].filter(Boolean).join(" @ ");
+}
+function admissionDisplay(d) {
+  if (!d.admissionDate && !d.admissionTime) return "—";
+  return [fmtDMY(d.admissionDate), d.admissionTime].filter(Boolean).join("  ");
+}
+function babyDisplay(d) {
+  if (d.babyHidden) return "";
+  const sex = d.babySex === "M" ? "Boy" : d.babySex === "F" ? "Girl" : "";
+  if (!sex && !d.babyBornDate && !d.babyBornTime) return "";
+  return [sex, d.babyBornDate && `Born ${fmtDMY(d.babyBornDate)}`, d.babyBornTime].filter(Boolean).join(", ");
+}
+
+function getView() {
+  return location.hash === "#entry" ? "entry" : "tv";
+}
+
+// ---------- sync wiring ----------
+// Writes only happen on explicit actions (Save / Discharge / Mark Cleaned),
+// never on every keystroke - matches how the ward wants this to behave:
+// the Excel file only changes when a nurse actually saves.
+async function writeRoom(room, data) {
+  if (!syncConfigured) return { ok: true, offline: true };
+  try {
+    const res = await fetch(SAVE_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(roomToRow(data)),
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    syncOk = true;
+    return { ok: true };
+  } catch (e) {
+    console.error("room save failed", room, e);
+    return { ok: false, error: e };
+  }
+}
+
+async function pollData() {
+  if (!syncConfigured) { render(); return; }
+  try {
+    const res = await fetch(DATA_ENDPOINT, { method: "POST" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const payload = await res.json();
+    const rows = Array.isArray(payload) ? payload : (payload.value || payload.rows || []);
+    rows.forEach((row) => {
+      const room = String(row.Room ?? "").trim();
+      if (!ROOMS.includes(room) || dirtyRooms.has(room)) return;
+      byRoom[room] = rowToRoom(row);
+    });
+    syncOk = true;
+    saveLocal();
+  } catch (e) {
+    console.error("rooms poll failed", e);
+    syncOk = false;
+  }
+  render();
+}
+
+// ---------- clock ----------
+function tickClock() {
+  const now = new Date();
+  let h = now.getHours();
+  const ampm = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  const hh = String(h).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  const ss = String(now.getSeconds()).padStart(2, "0");
+  ["tv-clock-time", "entry-clock-time"].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = `${hh}:${mm}:${ss}`; });
+  ["tv-clock-ampm", "entry-clock-ampm"].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = ampm; });
+}
+setInterval(tickClock, 1000);
+
+// ---------- TV view ----------
+function tvStepperHtml(stage) {
+  const idx = Math.max(0, STAGES.findIndex((s) => s.toLowerCase() === String(stage || "").toLowerCase()));
+  let html = `<div class="stepper">`;
+  STAGES.forEach((label, i) => {
+    if (i > 0) html += `<div class="step-line ${i <= idx ? "on" : ""}"></div>`;
+    html += `<div class="step">
+      <span class="step-dot ${i <= idx ? "on" : ""} ${i === idx ? "cur" : ""}"></span>
+      <span class="step-label ${i === idx ? "cur" : ""}">${label.toUpperCase()}</span>
+    </div>`;
+  });
+  html += `</div>`;
+  return html;
+}
+
+function tvHtml() {
+  const now = new Date();
+  const dateLabel = now.toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" }).toUpperCase();
+
+  let cards = "";
+  ROOMS.forEach((room) => {
+    const d = byRoom[room];
+    const free = !String(d.mrn || "").trim();
+    const needsCleaning = free && d.roomStatus === "cleaning";
+    if (needsCleaning) {
+      cards += `<div class="card card-free card-cleaning">
+        <div class="free-room free-room-cleaning">${room}</div>
+        <div class="free-l1 free-l1-clean">NEEDS CLEANING</div>
+        <div class="free-l2">Housekeeping notified &middot; awaiting cleaning</div>
+      </div>`;
+      return;
+    }
+    if (free) {
+      cards += `<div class="card card-free">
+        <div class="free-room">${room}</div>
+        <div class="free-l1">ROOM FREE</div>
+        <div class="free-l2">Ready for admission &middot; Housekeeping cleared</div>
+        ${d.remarks ? `<div style="font-size:13px;color:#9aa5b1;">${esc(d.remarks)}</div>` : ""}
+      </div>`;
+      return;
+    }
+    const riskKey = String(d.fallRisk || "").toLowerCase();
+    const accent = RISK_DOT[riskKey];
+    const badge = RISK_BADGE[riskKey];
+    const babyCfg = BABY_COLOR[d.babySex];
+    const baby = babyDisplay(d);
+    const initials = String(d.nurse || d.obsDoctor || "").replace(/^RN |^DR\./, "").trim().split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase() || "—";
+
+    cards += `<div class="card">
+      <div class="card-hd">
+        <div>
+          <div class="room-num">${room}${accent ? `<span class="riskdot" style="background:${accent}"></span>` : ""}</div>
+          ${d.ipRoomNo ? `<div class="room-sub">IP ROOM ${esc(d.ipRoomNo)}</div>` : ""}
+        </div>
+        ${badge ? `<span class="riskbadge" style="background:${badge.bg};color:${badge.fg}"><span class="dot" style="background:${badge.dot}"></span>${badge.label}</span>` : ""}
+      </div>
+      ${tvStepperHtml(d.laborStage)}
+      <div class="vitals">
+        <div class="vital"><label>MRN</label><div class="v">${esc(d.mrn) || "—"}</div></div>
+        <div class="vital"><label>Age</label><div class="v">${esc(d.age) || "—"}</div></div>
+        <div class="vital"><label>Blood</label><div class="v">${esc(d.bloodType) || "—"}</div></div>
+        <div class="vital"><label>GBS</label><div class="v">${esc(d.gbs) || "—"}</div></div>
+      </div>
+      <div class="line1">
+        <span class="diag" title="${esc(diagnosisDisplay(d))}">${esc(diagnosisDisplay(d))}</span>
+        <span class="allergy">${esc(d.allergy) || "NKDA"}</span>
+      </div>
+      <div class="frow">
+        <div class="f" style="flex:2"><label>Findings</label><div class="v" style="font-size:13px">${esc(d.findings) || "—"}</div></div>
+        <div class="f"><label>Epidural</label><div class="v" style="font-size:13px">${esc(epiduralDisplay(d))}</div></div>
+      </div>
+      ${baby ? `<div class="babypill" style="${babyCfg ? `background:${babyCfg.bg};color:${babyCfg.fg}` : ""}">${babyCfg ? `<span class="dot" style="background:${babyCfg.dot}"></span>` : ""}<span class="babypill-label">BABY</span><span>${esc(baby)}</span></div>` : ""}
+      <div class="foot">
+        <div class="avatar">${initials}</div>
+        <div>
+          <div class="foot-who">${esc(doctorNurseDisplay(d))}</div>
+          <div class="foot-admit">Admitted ${esc(admissionDisplay(d))}</div>
+          <div class="foot-remarks">${esc(d.remarks) || ""}</div>
+        </div>
+      </div>
+    </div>`;
+  });
+
+  const statusText = !syncConfigured
+    ? "OFFLINE MODE (sync not configured)"
+    : syncOk ? "LIVE &middot; SYNCED WITH ENTRY FORM" : "SYNC ISSUE - RETRYING…";
+
+  return `
+    <div class="tv-root">
+      <header class="header-bar">
+        <div class="header-left">
+          <div class="logo-box"><img src="kh-logo.png" alt="Kuwait Hospital" /></div>
+          <div><h1>PATIENT STATUS AT A GLANCE</h1><p>LABOR &amp; DELIVERY WARD &middot; KUWAIT HOSPITAL &middot; STAGE TRACKER VIEW</p></div>
+        </div>
+        <div class="clock"><span id="tv-clock-time"></span> <span id="tv-clock-ampm" class="clock-ampm"></span></div>
+      </header>
+      <div class="status-strip">
+        <div><span class="pulse ${syncConfigured && !syncOk ? "warn" : ""}"></span>${statusText}</div>
+        <div>${dateLabel}</div>
+      </div>
+      <div class="grid">${cards}</div>
+    </div>`;
+}
+
+// ---------- Entry view ----------
+let currentEditRoom = null;
+function entryStepperHtml(stage, readOnly) {
+  const idx = Math.max(0, STAGES.findIndex((s) => s.toLowerCase() === String(stage || "").toLowerCase()));
+  let html = `<div class="stepper">`;
+  STAGES.forEach((label, i) => {
+    if (i > 0) html += `<div class="step-line ${i <= idx ? "on" : ""}"></div>`;
+    const click = readOnly ? "" : ` onclick="setStage('${currentEditRoom}','${label}')"`;
+    html += `<div class="step"${click}>
+      <span class="step-dot ${i <= idx ? "on" : ""} ${i === idx ? "cur" : ""}"></span>
+      <span class="step-label ${i === idx ? "cur" : ""}">${label.toUpperCase()}</span>
+    </div>`;
+  });
+  html += `</div>`;
+  return html;
+}
+
+function diagnosisFlagsHtml(room, flags) {
+  return `<div class="flagbox">${DIAGNOSIS_FLAGS.map((f) => {
+    const on = (flags || []).includes(f);
+    return `<div class="flag ${on ? "on" : ""}" onclick="toggleDiagnosisFlag('${room}','${esc(f)}')">${esc(f)}</div>`;
+  }).join("")}</div>`;
+}
+
+function babyFieldHtml(room, d) {
+  const chip = (g, label) => {
+    const cfg = BABY_COLOR[g];
+    const active = d.babySex === g;
+    return `<div class="chip" style="${active ? `background:${cfg.bg};color:${cfg.fg};border-color:${cfg.dot}` : ""}" onclick="setBabySex('${room}','${g}')">
+      <span class="dot" style="background:${cfg.dot}"></span>${label}
+    </div>`;
+  };
+  return `
+    <div class="frow" style="align-items:center">
+      <div class="chiprow">${chip("M", "Boy")}${chip("F", "Girl")}</div>
+      <label class="hidewrap"><input type="checkbox" ${d.babyHidden ? "checked" : ""} onchange="toggleBabyHidden('${room}', this.checked)" /> Hide</label>
+    </div>
+    <div class="frow" style="margin-top:4px">
+      <div class="f"><label>Born Date</label><input type="date" class="cell" value="${esc(d.babyBornDate)}" onchange="setField('${room}','babyBornDate',this.value)" /></div>
+      <div class="f"><label>Born Time (24h)</label>${timePickerHtml(room, "babyBornTime", d.babyBornTime)}</div>
+    </div>`;
+}
+
+function lockedCardHtml(room, d) {
+  const babyRow = (!d.babyHidden && babyDisplay(d)) ? `
+    <div class="ro-row"><div class="ro-cell" style="flex:3"><label>Baby / Delivery</label><div class="ro-v">${esc(babyDisplay(d))}</div></div></div>` : "";
+  return `<div class="card">
+    <div class="card-hd">
+      <div><div class="room-num">${room}<span class="tag tag-occ">OCCUPIED</span></div>${d.ipRoomNo ? `<div class="room-sub">IP ROOM ${esc(d.ipRoomNo)}</div>` : ""}</div>
+      <div class="hd-btns">
+        <button class="btn btn-discharge" onclick="dischargeRoom('${room}')">Discharge</button>
+        <button class="btn btn-edit" onclick="unlockRoom('${room}')">Edit</button>
+      </div>
+    </div>
+    ${entryStepperHtml(d.laborStage, true)}
+    <div class="ro-grid">
+      <div class="ro-row">
+        <div class="ro-cell"><label>MRN</label><div class="ro-v">${esc(d.mrn) || "—"}</div></div>
+        <div class="ro-cell"><label>Age</label><div class="ro-v">${esc(d.age) || "—"}</div></div>
+        <div class="ro-cell"><label>Blood</label><div class="ro-v">${esc(d.bloodType) || "—"}</div></div>
+        <div class="ro-cell"><label>GBS</label><div class="ro-v">${esc(d.gbs) || "—"}</div></div>
+      </div>
+      <div class="ro-row">
+        <div class="ro-cell"><label>Admitted</label><div class="ro-v">${esc(admissionDisplay(d))}</div></div>
+        <div class="ro-cell"><label>Allergy</label><div class="ro-v">${esc(d.allergy) || "NKDA"}</div></div>
+        <div class="ro-cell"><label>Fall Risk</label><div class="ro-v">${esc((d.fallRisk || "—").toUpperCase())}</div></div>
+      </div>
+      <div class="ro-row"><div class="ro-cell" style="flex:3"><label>Diagnosis</label><div class="ro-v">${esc(diagnosisDisplay(d))}</div></div></div>
+      <div class="ro-row">
+        <div class="ro-cell" style="flex:2"><label>Doctor / Nurse</label><div class="ro-v">${esc(doctorNurseDisplay(d))}</div></div>
+        <div class="ro-cell"><label>Epidural</label><div class="ro-v">${esc(epiduralDisplay(d))}</div></div>
+      </div>
+      <div class="ro-row"><div class="ro-cell" style="flex:3"><label>Findings</label><div class="ro-v">${esc(d.findings) || "—"}</div></div></div>
+      ${babyRow}
+      <div class="ro-row"><div class="ro-cell" style="flex:3"><label>Remarks</label><div class="ro-v">${esc(d.remarks) || "—"}</div></div></div>
+    </div>
+  </div>`;
+}
+
+function editableCardHtml(room, d) {
+  const visitingField = d.obsDoctor === "VISITING DOCTOR"
+    ? `<div class="vdoc-input"><input class="cell" placeholder="Visiting doctor's name (optional)" value="${esc(d.visitingDoctorName)}" oninput="setField('${room}','visitingDoctorName',this.value)" /></div>`
+    : "";
+  return `<div class="card">
+    <div class="card-hd">
+      <div class="room-num">${room}<span class="tag tag-occ">OCCUPIED</span></div>
+      <div class="hd-btns">
+        <button class="btn btn-discharge" onclick="dischargeRoom('${room}')">Discharge</button>
+        <button class="btn btn-save" onclick="saveRoom('${room}')">Save</button>
+      </div>
+    </div>
+    ${entryStepperHtml(d.laborStage, false)}
+    <div class="frow">
+      <div class="f"><label>IP Room No</label><input class="cell" value="${esc(d.ipRoomNo)}" oninput="setField('${room}','ipRoomNo',this.value)" /></div>
+      <div class="f"><label>MRN</label><input class="cell" value="${esc(d.mrn)}" oninput="setField('${room}','mrn',this.value)" /></div>
+      <div class="f"><label>Age</label><input class="cell" value="${esc(d.age)}" oninput="setField('${room}','age',this.value)" /></div>
+    </div>
+    <div class="frow">
+      <div class="f"><label>Admission Date</label><input type="date" class="cell" value="${esc(d.admissionDate)}" onchange="setField('${room}','admissionDate',this.value)" /></div>
+      <div class="f"><label>Admission Time (24h)</label>${timePickerHtml(room, "admissionTime", d.admissionTime)}</div>
+    </div>
+    <div class="frow">
+      <div class="f"><label>GBS</label>${selectHtml(`setField('${room}','gbs',this.value)`, GBS_OPTIONS, d.gbs)}</div>
+      <div class="f"><label>Blood Type</label>${selectHtml(`setField('${room}','bloodType',this.value)`, BLOOD_TYPES, d.bloodType)}</div>
+    </div>
+    <div class="frow">
+      <div class="f" style="flex:2">
+        <label>Diagnosis</label>
+        <input class="cell" placeholder="e.g. G1P0,38+3 WKS" value="${esc(d.diagnosisText)}" oninput="setField('${room}','diagnosisText',this.value)" />
+        ${diagnosisFlagsHtml(room, d.diagnosisFlags)}
+      </div>
+    </div>
+    <div class="frow">
+      <div class="f"><label>Fall Risk</label>
+        <select class="cell" onchange="setField('${room}','fallRisk',this.value)">
+          <option value="" ${!d.fallRisk ? "selected" : ""}>—</option>
+          <option value="low" ${d.fallRisk==="low"?"selected":""}>LOW</option>
+          <option value="med" ${d.fallRisk==="med"?"selected":""}>MED</option>
+          <option value="high" ${d.fallRisk==="high"?"selected":""}>HIGH</option>
+        </select>
+      </div>
+      <div class="f"><label>Allergy</label><input class="cell" value="${esc(d.allergy)}" oninput="setField('${room}','allergy',this.value)" /></div>
+    </div>
+    <div class="frow">
+      <div class="f">
+        <label>OBS Doctor</label>
+        ${selectHtml(`setField('${room}','obsDoctor',this.value)`, OBS_DOCTORS, d.obsDoctor)}
+        ${visitingField}
+      </div>
+      <div class="f"><label>Nurse</label>${selectHtml(`setField('${room}','nurse',this.value)`, NURSES, d.nurse)}</div>
+    </div>
+    <div class="frow">
+      <div class="f" style="flex:2"><label>Findings</label><input class="cell" value="${esc(d.findings)}" oninput="setField('${room}','findings',this.value)" /></div>
+    </div>
+    <div class="frow">
+      <div class="f"><label>Anesthesia Doctor</label>${selectHtml(`setField('${room}','anesthesiaDoctor',this.value)`, ANESTHESIA_DOCTORS, d.anesthesiaDoctor)}</div>
+      <div class="f"><label>Epidural Time (24h)</label>${timePickerHtml(room, "epiduralTime", d.epiduralTime)}</div>
+    </div>
+    <div class="frow">
+      <div class="f" style="flex:2"><label>Baby / Delivery</label>${babyFieldHtml(room, d)}</div>
+    </div>
+    <div class="frow">
+      <div class="f" style="flex:2"><label>Remarks (up to ~100 words)</label><textarea class="cell" rows="2" oninput="setField('${room}','remarks',this.value)">${esc(d.remarks)}</textarea></div>
+    </div>
+  </div>`;
+}
+
+function entryHtml() {
+  let cards = "";
+  ROOMS.forEach((room) => {
+    const d = byRoom[room];
+    const free = !String(d.mrn || "").trim();
+    const needsCleaning = free && d.roomStatus === "cleaning";
+
+    if (needsCleaning) {
+      cards += `<div class="card card-free card-cleaning">
+        <div class="card-hd" style="width:100%">
+          <div class="room-num room-cleaning">${room}<span class="tag tag-cleaning">NEEDS CLEANING</span></div>
+          <button class="btn btn-clean" onclick="markCleaned('${room}')">Mark Cleaned</button>
+        </div>
+        <div class="free-l1 free-l1-clean">HOUSEKEEPING NOTIFIED</div>
+        <div class="free-l2">Awaiting cleaning &middot; not ready for admission yet</div>
+      </div>`;
+      return;
+    }
+
+    if (free) {
+      cards += `<div class="card card-free">
+        <div class="card-hd" style="width:100%">
+          <div class="room-num" style="color:#9aa5b1">${room}<span class="tag tag-free">FREE</span></div>
+          <button class="btn btn-free" onclick="admitRoom('${room}')">Admit Patient</button>
+        </div>
+        <div class="free-l1">ROOM FREE</div>
+        <div class="free-l2">Ready for admission &middot; Housekeeping cleared</div>
+        <input class="free-remark-input" placeholder="Housekeeping / readiness note (overrides default)" value="${esc(d.remarks)}" oninput="setField('${room}','remarks',this.value)" />
+      </div>`;
+      return;
+    }
+
+    currentEditRoom = room;
+    cards += d.locked ? lockedCardHtml(room, d) : editableCardHtml(room, d);
+  });
+
+  const syncNote = !syncConfigured ? "Offline mode — changes are saved on this device only" : (syncOk ? "" : "Sync issue — your last change may not have reached the shared file yet");
+
+  return `
+    <div class="entry-root">
+      <header class="header-bar">
+        <div class="header-left">
+          <div class="logo-box"><img src="kh-logo.png" alt="Kuwait Hospital" /></div>
+          <div><h1>NURSE STATION — PATIENT ENTRY</h1><p>Labor &amp; Delivery Ward &middot; Kuwait Hospital &middot; All 6 Rooms</p></div>
+        </div>
+        <div class="clock"><span id="entry-clock-time"></span> <span id="entry-clock-ampm" class="clock-ampm"></span></div>
+      </header>
+      <div id="entry-status"></div>
+      ${toast ? `<div class="toast ${toast.warn ? "warn" : ""}" role="alert"><span class="toast-dot"></span>${esc(toast.text)}<button class="toast-close" onclick="dismissToast()">&times;</button></div>` : (syncNote ? `<div class="toast warn" role="status"><span class="toast-dot"></span>${esc(syncNote)}</div>` : "")}
+      <div class="grid">${cards}</div>
+    </div>`;
+}
+
+// ---------- actions ----------
+function showToast(text, warn) {
+  toast = { text, warn: !!warn };
+  render();
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => { toast = null; render(); }, 6000);
+}
+function dismissToast() { toast = null; render(); }
+
+function setField(room, key, value) {
+  byRoom[room][key] = value;
+  dirtyRooms.add(room);
+  saveLocal();
+}
+function setTimePart(room, field, part, val) {
+  const cur = String(byRoom[room][field] || "").split(":");
+  let h = cur[0] || "", m = cur[1] || "";
+  if (part === "h") h = val; else m = val;
+  byRoom[room][field] = (h || m) ? `${h || "00"}:${m || "00"}` : "";
+  dirtyRooms.add(room);
+  saveLocal();
+}
+function toggleDiagnosisFlag(room, flag) {
+  const flags = byRoom[room].diagnosisFlags || [];
+  byRoom[room].diagnosisFlags = flags.includes(flag) ? flags.filter((f) => f !== flag) : [...flags, flag];
+  dirtyRooms.add(room);
+  saveLocal();
+  render();
+}
+function setStage(room, stage) {
+  byRoom[room].laborStage = stage;
+  dirtyRooms.add(room);
+  saveLocal();
+  render();
+}
+function setBabySex(room, sex) {
+  byRoom[room].babySex = byRoom[room].babySex === sex ? "" : sex;
+  dirtyRooms.add(room);
+  saveLocal();
+  render();
+}
+function toggleBabyHidden(room, checked) {
+  byRoom[room].babyHidden = checked;
+  dirtyRooms.add(room);
+  saveLocal();
+}
+function admitRoom(room) {
+  byRoom[room].mrn = "NEW";
+  byRoom[room].laborStage = "Admit";
+  byRoom[room].roomStatus = "";
+  byRoom[room].locked = false;
+  dirtyRooms.add(room);
+  saveLocal();
+  render();
+}
+function unlockRoom(room) {
+  byRoom[room].locked = false;
+  render();
+}
+async function dischargeRoom(room) {
+  byRoom[room] = { ...blankRoom(room), roomStatus: "cleaning" };
+  dirtyRooms.delete(room);
+  saveLocal();
+  render();
+  const result = await writeRoom(room, byRoom[room]);
+  showToast(
+    result.ok
+      ? `Room ${room} discharged — housekeeping notified for cleaning`
+      : `Room ${room} discharged locally, but the shared file couldn't be reached — it will retry`,
+    !result.ok
+  );
+}
+async function markCleaned(room) {
+  byRoom[room] = { ...blankRoom(room), roomStatus: "" };
+  dirtyRooms.delete(room);
+  saveLocal();
+  render();
+  const result = await writeRoom(room, byRoom[room]);
+  showToast(
+    result.ok ? `Room ${room} marked clean — ready for admission` : `Saved locally, but the shared file couldn't be reached`,
+    !result.ok
+  );
+}
+async function saveRoom(room) {
+  byRoom[room].locked = true;
+  dirtyRooms.delete(room);
+  saveLocal();
+  render();
+  const el = document.getElementById("entry-status");
+  const result = await writeRoom(room, byRoom[room]);
+  if (el) {
+    el.innerHTML = result.ok
+      ? `<div class="status-line status-ok">Room ${room} saved ✓${syncConfigured ? " — now live on the TV board" : " (offline mode — this device only)"}</div>`
+      : `<div class="status-line status-err">Room ${room} saved on this device, but couldn't reach the shared file — will retry automatically</div>`;
+    setTimeout(() => { if (el) el.innerHTML = ""; }, 4000);
+  }
+}
+
+// ---------- render / routing ----------
+function renderSwitcher() {
+  const view = getView();
+  const label = !syncConfigured ? "Offline mode" : (syncOk ? "Synced" : "Sync issue");
+  document.getElementById("switcher").innerHTML = `
+    <a href="#tv" class="${view === "tv" ? "active" : ""}">TV DASHBOARD</a>
+    <a href="#entry" class="${view === "entry" ? "active" : ""}">NURSE ENTRY</a>
+    <span class="sync-note ${syncConfigured && !syncOk ? "warn" : ""}">${label}</span>
+  `;
+}
+
+function render() {
+  renderSwitcher();
+  const view = getView();
+  document.getElementById("app").innerHTML = view === "entry" ? entryHtml() : tvHtml();
+  tickClock();
+  fitToScreen();
+}
+
+// ---------- fit-to-screen scaling ----------
+// Each view is laid out at a fixed reference width, then scaled (and
+// centered) to fit whatever monitor it's shown on - 21"/22"/27", any
+// resolution - so all 6 rooms are visible at once with no scrolling.
+const DESIGN_WIDTH = { tv: 1700, entry: 1700 };
+function fitToScreen() {
+  const el = document.getElementById("app");
+  const stage = document.getElementById("stage");
+  const switcher = document.getElementById("switcher");
+  if (!el || !stage) return;
+  const designWidth = DESIGN_WIDTH[getView()] || 1700;
+  stage.style.height = `calc(100vh - ${switcher ? switcher.offsetHeight : 0}px)`;
+  el.style.transform = "none";
+  el.style.width = designWidth + "px";
+  const naturalH = el.scrollHeight;
+  const availW = stage.clientWidth;
+  const availH = stage.clientHeight;
+  const scale = Math.min(availW / designWidth, availH / naturalH);
+  const scaledW = designWidth * scale;
+  const scaledH = naturalH * scale;
+  el.style.transform = `scale(${scale})`;
+  el.style.left = Math.max(0, (availW - scaledW) / 2) + "px";
+  el.style.top = Math.max(0, (availH - scaledH) / 2) + "px";
+}
+let fitResizeTimer;
+window.addEventListener("resize", () => {
+  clearTimeout(fitResizeTimer);
+  fitResizeTimer = setTimeout(fitToScreen, 120);
+});
+
+window.addEventListener("hashchange", render);
+
+render();
+if (syncConfigured) {
+  pollData();
+  setInterval(pollData, POLL_INTERVAL_MS);
+}
+</script>
+</body>
+</html>
