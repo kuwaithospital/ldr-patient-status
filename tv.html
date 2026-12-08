@@ -378,12 +378,14 @@ function fitToScreen() {
   const naturalH = el.scrollHeight;
   const availW = stage.clientWidth;
   const availH = stage.clientHeight;
-  const scale = Math.min(availW / DESIGN_WIDTH, availH / naturalH);
-  const scaledW = DESIGN_WIDTH * scale;
-  const scaledH = naturalH * scale;
-  el.style.transform = `scale(${scale})`;
-  el.style.left = Math.max(0, (availW - scaledW) / 2) + "px";
-  el.style.top = Math.max(0, (availH - scaledH) / 2) + "px";
+  // Stretch to fill the whole screen in both directions (no letterboxing
+  // gray bars) - a slight aspect-ratio change is preferable to visible
+  // empty margins on a wall-mounted TV / kiosk display.
+  const scaleX = availW / DESIGN_WIDTH;
+  const scaleY = availH / naturalH;
+  el.style.transform = `scale(${scaleX}, ${scaleY})`;
+  el.style.left = "0px";
+  el.style.top = "0px";
 }
 let fitResizeTimer;
 window.addEventListener("resize", () => {
