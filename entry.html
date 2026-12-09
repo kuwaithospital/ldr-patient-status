@@ -258,6 +258,27 @@ function timePickerHtml(room, field, value) {
     <select class="cell" onchange="setTimePart('${room}','${field}','m',this.value)"><option value="">MM</option>${mOpts}</select>
   </div>`;
 }
+// Native <input type="date"> renders in whatever format the browser's OS
+// locale uses (often MM/DD/YYYY on US-locale machines), which isn't
+// reliable for a hospital form. These three dropdowns always store and
+// show DD / MM / YYYY regardless of the device's locale.
+function datePickerHtml(room, field, value) {
+  const [y, m, d] = String(value || "").split("-");
+  let dOpts = "";
+  for (let i = 1; i <= 31; i++) { const dd = String(i).padStart(2, "0"); dOpts += `<option value="${dd}" ${d === dd ? "selected" : ""}>${dd}</option>`; }
+  let mOpts = "";
+  for (let i = 1; i <= 12; i++) { const mm = String(i).padStart(2, "0"); mOpts += `<option value="${mm}" ${m === mm ? "selected" : ""}>${mm}</option>`; }
+  const curYear = new Date().getFullYear();
+  let yOpts = "";
+  for (let yy = curYear - 2; yy <= curYear + 1; yy++) { yOpts += `<option value="${yy}" ${String(yy) === y ? "selected" : ""}>${yy}</option>`; }
+  return `<div class="timepick">
+    <select class="cell" onchange="setDatePart('${room}','${field}','d',this.value)"><option value="">DD</option>${dOpts}</select>
+    <span>/</span>
+    <select class="cell" onchange="setDatePart('${room}','${field}','m',this.value)"><option value="">MM</option>${mOpts}</select>
+    <span>/</span>
+    <select class="cell" onchange="setDatePart('${room}','${field}','y',this.value)"><option value="">YYYY</option>${yOpts}</select>
+  </div>`;
+}
 
 function diagnosisDisplay(d) {
   const parts = [];
@@ -330,14 +351,10 @@ async function pollData() {
 // ---------- clock ----------
 function tickClock() {
   const now = new Date();
-  let h = now.getHours();
-  const ampm = h >= 12 ? "PM" : "AM";
-  h = h % 12 || 12;
-  const hh = String(h).padStart(2, "0");
+  const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
-  const ss = String(now.getSeconds()).padStart(2, "0");
-  const t = document.getElementById("entry-clock-time"); if (t) t.textContent = `${hh}:${mm}:${ss}`;
-  const a = document.getElementById("entry-clock-ampm"); if (a) a.textContent = ampm;
+  const t = document.getElementById("entry-clock-time"); if (t) t.textContent = `${hh}:${mm}`;
+  const a = document.getElementById("entry-clock-ampm"); if (a) a.textContent = "";
 }
 setInterval(tickClock, 1000);
 
@@ -379,7 +396,7 @@ function babyFieldHtml(room, d) {
       <label class="hidewrap"><input type="checkbox" ${d.babyHidden ? "checked" : ""} onchange="toggleBabyHidden('${room}', this.checked)" /> Hide</label>
     </div>
     <div class="frow" style="margin-top:4px">
-      <div class="f"><label>Born Date</label><input type="date" class="cell" value="${esc(d.babyBornDate)}" onchange="setField('${room}','babyBornDate',this.value)" /></div>
+      <div class="f"><label>Born Date (DD/MM/YYYY)</label>${datePickerHtml(room, "babyBornDate", d.babyBornDate)}</div>
       <div class="f"><label>Born Time (24h)</label>${timePickerHtml(room, "babyBornTime", d.babyBornTime)}</div>
     </div>`;
 }
@@ -439,7 +456,7 @@ function editableCardHtml(room, d) {
       <div class="f"><label>Age</label><input class="cell" value="${esc(d.age)}" oninput="setField('${room}','age',this.value)" /></div>
     </div>
     <div class="frow">
-      <div class="f"><label>Admission Date</label><input type="date" class="cell" value="${esc(d.admissionDate)}" onchange="setField('${room}','admissionDate',this.value)" /></div>
+      <div class="f"><label>Admission Date (DD/MM/YYYY)</label>${datePickerHtml(room, "admissionDate", d.admissionDate)}</div>
       <div class="f"><label>Admission Time (24h)</label>${timePickerHtml(room, "admissionTime", d.admissionTime)}</div>
     </div>
     <div class="frow">
@@ -560,6 +577,18 @@ function setTimePart(room, field, part, val) {
   let h = cur[0] || "", m = cur[1] || "";
   if (part === "h") h = val; else m = val;
   byRoom[room][field] = (h || m) ? `${h || "00"}:${m || "00"}` : "";
+  dirtyRooms.add(room);
+  saveLocal();
+}
+// Internal storage stays ISO yyyy-mm-dd (same as native <input type="date">
+// would have produced) so fmtDMY(), the Excel round-trip and everything
+// downstream keeps working unchanged - only the on-screen entry widget
+// is DD/MM/YYYY dropdowns instead of the browser's native picker.
+function setDatePart(room, field, part, val) {
+  const cur = String(byRoom[room][field] || "").split("-");
+  let y = cur[0] || "", m = cur[1] || "", d = cur[2] || "";
+  if (part === "y") y = val; else if (part === "m") m = val; else d = val;
+  byRoom[room][field] = (y && m && d) ? `${y}-${m}-${d}` : "";
   dirtyRooms.add(room);
   saveLocal();
 }

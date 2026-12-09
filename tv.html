@@ -243,14 +243,10 @@ async function pollData() {
 // ---------- clock ----------
 function tickClock() {
   const now = new Date();
-  let h = now.getHours();
-  const ampm = h >= 12 ? "PM" : "AM";
-  h = h % 12 || 12;
-  const hh = String(h).padStart(2, "0");
+  const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
-  const ss = String(now.getSeconds()).padStart(2, "0");
-  const t = document.getElementById("tv-clock-time"); if (t) t.textContent = `${hh}:${mm}:${ss}`;
-  const a = document.getElementById("tv-clock-ampm"); if (a) a.textContent = ampm;
+  const t = document.getElementById("tv-clock-time"); if (t) t.textContent = `${hh}:${mm}`;
+  const a = document.getElementById("tv-clock-ampm"); if (a) a.textContent = "";
 }
 setInterval(tickClock, 1000);
 
