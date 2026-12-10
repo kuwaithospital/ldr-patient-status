@@ -72,13 +72,32 @@
   .entry-root .timepick select.cell { width: auto; flex: 1; }
   .entry-root .timepick span { color: #9aabbb; font-weight: 700; }
 
-  /* Date field: a real native calendar-month picker, but the only text the
-     nurse ever sees is our own DD/MM/YYYY label - the native input sits on
-     top, fully transparent, so clicking anywhere opens its calendar popup. */
-  .entry-root .datewrap { position: relative; display: block; width: 100%; min-height: 20px; }
-  .entry-root .datewrap input[type="date"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: none; padding: 0; margin: 0; }
-  .entry-root .datewrap .date-label { font-size: 14px; color: #1e293b; font-weight: 600; pointer-events: none; display: block; }
-  .entry-root .datewrap .date-label.placeholder { color: #9aabbb; font-weight: 500; }
+  /* Date field: our own calendar-month popup (built from scratch, not the
+     native <input type="date">) so DD/MM/YYYY display and click behaviour
+     are the same on every browser/device, and clicking the field is never
+     unreliable the way an invisible native overlay can be. */
+  .entry-root .datewrap { position: relative; display: block; width: 100%; }
+  .entry-root .date-display { font-size: 14px; color: #1e293b; font-weight: 600; cursor: pointer; min-height: 18px; }
+  .entry-root .date-display.placeholder { color: #9aabbb; font-weight: 500; }
+  .entry-root .cal-popup {
+    position: absolute; top: calc(100% + 4px); left: 0; z-index: 50; background: #fff;
+    border: 1px solid #d8dde3; border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.18);
+    padding: 8px; width: 216px;
+  }
+  .entry-root .cal-hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .entry-root .cal-title { font-size: 12.5px; font-weight: 700; color: #0b3d63; }
+  .entry-root .cal-nav {
+    background: #f1f5f9; border: none; border-radius: 6px; width: 24px; height: 24px; cursor: pointer;
+    font-size: 15px; color: #0b3d63; line-height: 1; font-family: inherit;
+  }
+  .entry-root .cal-nav:hover { background: #dbeafe; }
+  .entry-root .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+  .entry-root .cal-dow { font-size: 9.5px; font-weight: 700; color: #9aabbb; text-align: center; margin-bottom: 2px; }
+  .entry-root .cal-cell { text-align: center; font-size: 12px; font-weight: 600; color: #1e293b; }
+  .entry-root .cal-day { padding: 5px 0; border-radius: 6px; cursor: pointer; }
+  .entry-root .cal-day:hover { background: #dbeafe; }
+  .entry-root .cal-day.cal-today { outline: 1.5px solid #3fa9f5; }
+  .entry-root .cal-day.cal-selected { background: #0b3d63; color: #fff; }
 
   .entry-root .chiprow { display: flex; gap: 6px; }
   .entry-root .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; border: 1.5px solid #d8dde3; border-radius: 999px; padding: 3px 9px; background: #fff; color: #6b7280; cursor: pointer; }
@@ -113,6 +132,7 @@
   .entry-root .ro-cell { background: #f7f9fc; border: 1px solid #e9edf2; border-radius: 7px; padding: 6px 11px; flex: 1; min-width: 0; }
   .entry-root .ro-cell label { display: block; font-size: 10px; font-weight: 700; color: #9aabbb; text-transform: uppercase; margin-bottom: 2px; }
   .entry-root .ro-v { font-size: 13.5px; font-weight: 600; color: #1e293b; overflow-wrap: break-word; }
+  .entry-root .riskbadge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; border-radius: 6px; font-size: 12px; font-weight: 700; }
 
   .toast {
     margin: 8px 30px 0; background: #0b3d63; color: #fff; font-size: 13px; font-weight: 600;
@@ -137,7 +157,7 @@
    ===================================================================== */
 const SAVE_ENDPOINT = "https://default7571e4919c534562a9b1e1b1091538.7e.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/28/workflows/e6a44822dbbf44beba4cf050a4aab275/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=eTiLzgBTTRz4aSD2rOLEVlOfCW72I9cWmNHB0yUyyR4";
 const DATA_ENDPOINT = "https://default7571e4919c534562a9b1e1b1091538.7e.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/03/workflows/de137ac4bebe4cd69284820ba2aaa6c7/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=gIxKcSeBNotL94-20_Jot-n_TFwYdvEsPmqleV3XI34";
-const POLL_INTERVAL_MS = 60000; // how often this page re-polls DATA_ENDPOINT
+const POLL_INTERVAL_MS = 3000; // how often this page re-polls DATA_ENDPOINT
 /* ===================================================================== */
 
 const STAGES = ["Admit", "Early Labor", "Active", "Pushing", "Delivered"];
@@ -146,6 +166,33 @@ const BABY_COLOR = {
   M: { bg: "#dbeafe", fg: "#1d4ed8", dot: "#3b82f6" },
   F: { bg: "#fce7f3", fg: "#be185d", dot: "#ec4899" },
 };
+// Fall-risk icon circle color per level (green/yellow/red, as requested) and
+// the labeled chip shown in the read-only view. "med" is kept as the stored
+// value for backward compatibility with already-saved Excel data; only the
+// displayed label changed from "MED" to "MODERATE".
+const RISK_ICON_BG = { low: "#1e8449", med: "#f2b705", high: "#c0392b" };
+const RISK_BADGE = {
+  high: { bg: "#fad4d4", fg: "#8a1f1f", label: "HIGH" },
+  med:  { bg: "#fdf0c8", fg: "#8a5a00", label: "MODERATE" },
+  low:  { bg: "#d6f3e1", fg: "#1e8449", label: "LOW" },
+};
+// A simple, original fall/slip-hazard glyph (not a copy of any reference
+// image): a round head, an angled falling-figure body/limbs, and a ground
+// line, all in white, on a colored circular background per risk level.
+function riskIconSvg(bg) {
+  return `<svg width="14" height="14" viewBox="0 0 24 24" style="flex-shrink:0;display:block" aria-hidden="true">
+    <circle cx="12" cy="12" r="12" fill="${bg}"/>
+    <circle cx="8.3" cy="6.6" r="1.7" fill="#fff"/>
+    <path d="M8.3 9 L13.2 10.8 L16.3 9.2 M13.2 10.8 L10.8 15 L13.3 18 M13.2 10.8 L9.3 14.6" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <line x1="4" y1="19.2" x2="20" y2="19.2" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/>
+  </svg>`;
+}
+function fallRiskDisplay(d) {
+  const key = String(d.fallRisk || "").toLowerCase();
+  const badge = RISK_BADGE[key];
+  if (!badge) return "—";
+  return `<span class="riskbadge" style="background:${badge.bg};color:${badge.fg}">${riskIconSvg(RISK_ICON_BG[key])}${badge.label}</span>`;
+}
 const GBS_OPTIONS = ["Positive", "Negative", "Unknown"];
 const BLOOD_TYPES = ["A+", "A-", "AB+", "AB-", "B+", "B-", "O+", "O-"];
 const DIAGNOSIS_FLAGS = ["IOL", "IN LABOUR", "EARLY IN LABOUR", "VBAC", "PREVIOUS CS", "BRONCHIAL ASTHMA", "GDM ON DIET", "PRE-ECLAMPSIA", "SEVERE"];
@@ -192,13 +239,34 @@ function normTime(v) {
   }
   return String(v);
 }
+// Same Excel quirk as normTime(), but for date columns: a General-format
+// AdmissionDate/BabyBornDate cell comes back as a combined date+time serial
+// number (e.g. 46366.0086 = days since 1899-12-30, plus a time-of-day
+// fraction) instead of the "yyyy-mm-dd" string we wrote. normDate() detects
+// that and converts the integer (date-only) part back to ISO "yyyy-mm-dd";
+// an already-ISO string (or empty cell) passes through unchanged.
+function normDate(v) {
+  if (v === null || v === undefined || v === "") return "";
+  const s = String(v).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const num = Number(s);
+  if (!isNaN(num) && num > 0) {
+    const utcDays = Math.floor(num) - 25569; // Excel day 0 = 1899-12-30; 25569 = days to 1970-01-01
+    const d = new Date(utcDays * 86400 * 1000);
+    const yyyy = d.getUTCFullYear();
+    const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(d.getUTCDate()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  return s;
+}
 function rowToRoom(row) {
   const b = (v) => v === true || v === "TRUE" || v === "true" || v === 1 || v === "1";
   return {
     room: String(row.Room ?? "").trim(),
     ipRoomNo: row.IPRoomNo || "", mrn: row.MRN || "", age: row.Age || "",
     gbs: row.GBS || "", bloodType: row.BloodType || "",
-    admissionDate: row.AdmissionDate || "", admissionTime: normTime(row.AdmissionTime),
+    admissionDate: normDate(row.AdmissionDate), admissionTime: normTime(row.AdmissionTime),
     diagnosisText: row.DiagnosisText || "",
     diagnosisFlags: row.DiagnosisFlags ? String(row.DiagnosisFlags).split(",").map((s) => s.trim()).filter(Boolean) : [],
     fallRisk: row.FallRisk || "", allergy: row.Allergy || "",
@@ -207,7 +275,7 @@ function rowToRoom(row) {
     anesthesiaDoctor: row.AnesthesiaDoctor || "", epiduralTime: normTime(row.EpiduralTime),
     remarks: row.Remarks || "",
     babySex: row.BabySex || "", babyHidden: b(row.BabyHidden),
-    babyBornDate: row.BabyBornDate || "", babyBornTime: normTime(row.BabyBornTime),
+    babyBornDate: normDate(row.BabyBornDate), babyBornTime: normTime(row.BabyBornTime),
     laborStage: row.LaborStage || "", roomStatus: row.RoomStatus || "", locked: b(row.Locked),
   };
 }
@@ -286,20 +354,78 @@ function timePickerHtml(room, field, value) {
     <select class="cell" onchange="setTimePart('${room}','${field}','m',this.value)"><option value="">MM</option>${mOpts}</select>
   </div>`;
 }
-// Native <input type="date"> opens the browser's real calendar-month
-// popup (which is what we want), but its own on-screen text follows the
-// device's OS locale (often MM/DD/YYYY on a US-locale machine). So the
-// input is made fully transparent and stacked on top of a plain text
-// label that we format ourselves with fmtDMY() - always DD/MM/YYYY,
-// regardless of locale - while the native input still supplies the
-// calendar UI and keeps the stored value as ISO yyyy-mm-dd underneath.
-function datePickerHtml(room, field, value) {
-  const label = value ? fmtDMY(value) : "DD/MM/YYYY";
-  return `<div class="datewrap">
-    <span class="date-label ${value ? "" : "placeholder"}">${esc(label)}</span>
-    <input type="date" value="${esc(value)}" onchange="setField('${room}','${field}',this.value)" />
+// A self-built calendar-month popup (not the native <input type="date">,
+// whose click target is unreliable across browsers when styled invisible).
+// Clicking the DD/MM/YYYY text toggles a small month-grid popup right
+// below it; the stored value stays ISO yyyy-mm-dd underneath, same as
+// everywhere else, so fmtDMY() and the Excel round-trip keep working.
+let openCalendar = null; // { room, field, y, m } - at most one popup open
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+function openCalendarFor(room, field, value) {
+  if (openCalendar && openCalendar.room === room && openCalendar.field === field) {
+    openCalendar = null;
+  } else {
+    let y, m;
+    if (value) { const [yy, mm] = value.split("-"); y = Number(yy); m = Number(mm) - 1; }
+    else { const now = new Date(); y = now.getFullYear(); m = now.getMonth(); }
+    openCalendar = { room, field, y, m };
+  }
+  render();
+  tickClock();
+}
+function navCalendar(delta) {
+  if (!openCalendar) return;
+  let m = openCalendar.m + delta, y = openCalendar.y;
+  if (m < 0) { m = 11; y--; } else if (m > 11) { m = 0; y++; }
+  openCalendar.m = m; openCalendar.y = y;
+  render();
+  tickClock();
+}
+function pickCalendarDate(room, field, iso) {
+  setField(room, field, iso);
+  openCalendar = null;
+  render();
+  tickClock();
+}
+function calendarPopupHtml(room, field, value) {
+  const { y, m } = openCalendar;
+  const firstDow = new Date(Date.UTC(y, m, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const todayIso = new Date().toISOString().slice(0, 10);
+  let cells = "";
+  for (let i = 0; i < firstDow; i++) cells += `<div class="cal-cell"></div>`;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    const cls = ["cal-cell", "cal-day", iso === todayIso ? "cal-today" : "", iso === value ? "cal-selected" : ""].filter(Boolean).join(" ");
+    cells += `<div class="${cls}" onclick="pickCalendarDate('${room}','${field}','${iso}')">${d}</div>`;
+  }
+  return `<div class="cal-popup" onclick="event.stopPropagation()">
+    <div class="cal-hd">
+      <button type="button" class="cal-nav" onclick="navCalendar(-1)">&#8249;</button>
+      <div class="cal-title">${MONTH_NAMES[m]} ${y}</div>
+      <button type="button" class="cal-nav" onclick="navCalendar(1)">&#8250;</button>
+    </div>
+    <div class="cal-grid">
+      <div class="cal-cell cal-dow">Su</div><div class="cal-cell cal-dow">Mo</div><div class="cal-cell cal-dow">Tu</div><div class="cal-cell cal-dow">We</div><div class="cal-cell cal-dow">Th</div><div class="cal-cell cal-dow">Fr</div><div class="cal-cell cal-dow">Sa</div>
+    </div>
+    <div class="cal-grid">${cells}</div>
   </div>`;
 }
+function datePickerHtml(room, field, value) {
+  const label = value ? fmtDMY(value) : "DD/MM/YYYY";
+  const isOpen = openCalendar && openCalendar.room === room && openCalendar.field === field;
+  return `<div class="datewrap">
+    <div class="date-display ${value ? "" : "placeholder"}" onclick="openCalendarFor('${room}','${field}','${esc(value)}')">${esc(label)}</div>
+    ${isOpen ? calendarPopupHtml(room, field, value) : ""}
+  </div>`;
+}
+document.addEventListener("click", (e) => {
+  if (openCalendar && !e.target.closest(".datewrap")) {
+    openCalendar = null;
+    render();
+    tickClock();
+  }
+});
 
 function diagnosisDisplay(d) {
   const parts = [];
@@ -444,7 +570,7 @@ function lockedCardHtml(room, d) {
       <div class="ro-row">
         <div class="ro-cell"><label>Admitted</label><div class="ro-v">${esc(admissionDisplay(d))}</div></div>
         <div class="ro-cell"><label>Allergy</label><div class="ro-v">${esc(d.allergy) || "NKDA"}</div></div>
-        <div class="ro-cell"><label>Fall Risk</label><div class="ro-v">${esc((d.fallRisk || "—").toUpperCase())}</div></div>
+        <div class="ro-cell"><label>Fall Risk</label><div class="ro-v">${fallRiskDisplay(d)}</div></div>
       </div>
       <div class="ro-row"><div class="ro-cell" style="flex:3"><label>Diagnosis</label><div class="ro-v">${esc(diagnosisDisplay(d))}</div></div></div>
       <div class="ro-row">
@@ -496,7 +622,7 @@ function editableCardHtml(room, d) {
         <select class="cell" onchange="setField('${room}','fallRisk',this.value)">
           <option value="" ${!d.fallRisk ? "selected" : ""}>—</option>
           <option value="low" ${d.fallRisk==="low"?"selected":""}>LOW</option>
-          <option value="med" ${d.fallRisk==="med"?"selected":""}>MED</option>
+          <option value="med" ${d.fallRisk==="med"?"selected":""}>MODERATE</option>
           <option value="high" ${d.fallRisk==="high"?"selected":""}>HIGH</option>
         </select>
       </div>
@@ -530,7 +656,9 @@ function entryHtml() {
   let cards = "";
   ROOMS.forEach((room) => {
     const d = byRoom[room];
-    const free = !String(d.mrn || "").trim();
+    // A room is occupied once admitted (roomStatus "occupied"), or - for
+    // rows saved before that flag existed - once an MRN has been typed in.
+    const free = d.roomStatus !== "occupied" && !String(d.mrn || "").trim();
     const needsCleaning = free && d.roomStatus === "cleaning";
 
     if (needsCleaning) {
@@ -626,9 +754,9 @@ function toggleBabyHidden(room, checked) {
   saveLocal();
 }
 function admitRoom(room) {
-  byRoom[room].mrn = "NEW";
+  byRoom[room].mrn = "";
   byRoom[room].laborStage = "Admit";
-  byRoom[room].roomStatus = "";
+  byRoom[room].roomStatus = "occupied";
   byRoom[room].locked = false;
   dirtyRooms.add(room);
   saveLocal();

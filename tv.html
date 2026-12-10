@@ -100,17 +100,31 @@
    ===================================================================== */
 const SAVE_ENDPOINT = "https://default7571e4919c534562a9b1e1b1091538.7e.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/28/workflows/e6a44822dbbf44beba4cf050a4aab275/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=eTiLzgBTTRz4aSD2rOLEVlOfCW72I9cWmNHB0yUyyR4";
 const DATA_ENDPOINT = "https://default7571e4919c534562a9b1e1b1091538.7e.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/03/workflows/de137ac4bebe4cd69284820ba2aaa6c7/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=gIxKcSeBNotL94-20_Jot-n_TFwYdvEsPmqleV3XI34";
-const POLL_INTERVAL_MS = 60000; // how often this page re-polls DATA_ENDPOINT
+const POLL_INTERVAL_MS = 3000; // how often this page re-polls DATA_ENDPOINT
 /* ===================================================================== */
 
 const STAGES = ["Admit", "Early Labor", "Active", "Pushing", "Delivered"];
 const ROOMS = ["371", "372", "373", "374", "375", "376"];
-const RISK_DOT = { high: "#c0392b", med: "#b9770e", low: "#1e8449" };
+const RISK_DOT = { high: "#c0392b", med: "#d99a00", low: "#1e8449" };
+// Fall-risk icon circle color per level (green/yellow/red, as requested) -
+// kept separate from the badge chip's own bg/fg so the chip text stays legible.
+const RISK_ICON_BG = { low: "#1e8449", med: "#f2b705", high: "#c0392b" };
 const RISK_BADGE = {
   high: { bg: "#fad4d4", fg: "#8a1f1f", dot: "#c0392b", label: "HIGH" },
-  med:  { bg: "#fbe6b8", fg: "#8a5a00", dot: "#b9770e", label: "MED" },
+  med:  { bg: "#fdf0c8", fg: "#8a5a00", dot: "#d99a00", label: "MODERATE" },
   low:  { bg: "#d6f3e1", fg: "#1e8449", dot: "#1e8449", label: "LOW" },
 };
+// A simple, original fall/slip-hazard glyph (not a copy of any reference
+// image): a round head, an angled falling-figure body/limbs, and a ground
+// line, all in white, on a colored circular background per risk level.
+function riskIconSvg(bg) {
+  return `<svg width="14" height="14" viewBox="0 0 24 24" style="flex-shrink:0;display:block" aria-hidden="true">
+    <circle cx="12" cy="12" r="12" fill="${bg}"/>
+    <circle cx="8.3" cy="6.6" r="1.7" fill="#fff"/>
+    <path d="M8.3 9 L13.2 10.8 L16.3 9.2 M13.2 10.8 L10.8 15 L13.3 18 M13.2 10.8 L9.3 14.6" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <line x1="4" y1="19.2" x2="20" y2="19.2" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/>
+  </svg>`;
+}
 const BABY_COLOR = {
   M: { bg: "#dbeafe", fg: "#1d4ed8", dot: "#3b82f6" },
   F: { bg: "#fce7f3", fg: "#be185d", dot: "#ec4899" },
@@ -155,13 +169,34 @@ function normTime(v) {
   }
   return String(v);
 }
+// Same Excel quirk as normTime(), but for date columns: a General-format
+// AdmissionDate/BabyBornDate cell comes back as a combined date+time serial
+// number (e.g. 46366.0086 = days since 1899-12-30, plus a time-of-day
+// fraction) instead of the "yyyy-mm-dd" string we wrote. normDate() detects
+// that and converts the integer (date-only) part back to ISO "yyyy-mm-dd";
+// an already-ISO string (or empty cell) passes through unchanged.
+function normDate(v) {
+  if (v === null || v === undefined || v === "") return "";
+  const s = String(v).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const num = Number(s);
+  if (!isNaN(num) && num > 0) {
+    const utcDays = Math.floor(num) - 25569; // Excel day 0 = 1899-12-30; 25569 = days to 1970-01-01
+    const d = new Date(utcDays * 86400 * 1000);
+    const yyyy = d.getUTCFullYear();
+    const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(d.getUTCDate()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  return s;
+}
 function rowToRoom(row) {
   const b = (v) => v === true || v === "TRUE" || v === "true" || v === 1 || v === "1";
   return {
     room: String(row.Room ?? "").trim(),
     ipRoomNo: row.IPRoomNo || "", mrn: row.MRN || "", age: row.Age || "",
     gbs: row.GBS || "", bloodType: row.BloodType || "",
-    admissionDate: row.AdmissionDate || "", admissionTime: normTime(row.AdmissionTime),
+    admissionDate: normDate(row.AdmissionDate), admissionTime: normTime(row.AdmissionTime),
     diagnosisText: row.DiagnosisText || "",
     diagnosisFlags: row.DiagnosisFlags ? String(row.DiagnosisFlags).split(",").map((s) => s.trim()).filter(Boolean) : [],
     fallRisk: row.FallRisk || "", allergy: row.Allergy || "",
@@ -170,7 +205,7 @@ function rowToRoom(row) {
     anesthesiaDoctor: row.AnesthesiaDoctor || "", epiduralTime: normTime(row.EpiduralTime),
     remarks: row.Remarks || "",
     babySex: row.BabySex || "", babyHidden: b(row.BabyHidden),
-    babyBornDate: row.BabyBornDate || "", babyBornTime: normTime(row.BabyBornTime),
+    babyBornDate: normDate(row.BabyBornDate), babyBornTime: normTime(row.BabyBornTime),
     laborStage: row.LaborStage || "", roomStatus: row.RoomStatus || "", locked: b(row.Locked),
   };
 }
@@ -292,7 +327,9 @@ function tvHtml() {
   let cards = "";
   ROOMS.forEach((room) => {
     const d = byRoom[room];
-    const free = !String(d.mrn || "").trim();
+    // A room is occupied once admitted (roomStatus "occupied"), or - for
+    // rows saved before that flag existed - once an MRN has been typed in.
+    const free = d.roomStatus !== "occupied" && !String(d.mrn || "").trim();
     const needsCleaning = free && d.roomStatus === "cleaning";
     if (needsCleaning) {
       cards += `<div class="card card-free card-cleaning">
@@ -324,7 +361,7 @@ function tvHtml() {
           <div class="room-num">${room}${accent ? `<span class="riskdot" style="background:${accent}"></span>` : ""}</div>
           ${d.ipRoomNo ? `<div class="room-sub">IP ROOM ${esc(d.ipRoomNo)}</div>` : ""}
         </div>
-        ${badge ? `<span class="riskbadge" style="background:${badge.bg};color:${badge.fg}"><span class="dot" style="background:${badge.dot}"></span>${badge.label}</span>` : ""}
+        ${badge ? `<span class="riskbadge" style="background:${badge.bg};color:${badge.fg}">${riskIconSvg(RISK_ICON_BG[riskKey])}${badge.label}</span>` : ""}
       </div>
       ${tvStepperHtml(d.laborStage)}
       <div class="vitals">
@@ -334,8 +371,14 @@ function tvHtml() {
         <div class="vital"><label>GBS</label><div class="v">${esc(d.gbs) || "—"}</div></div>
       </div>
       <div class="line1">
-        <span class="diag" title="${esc(diagnosisDisplay(d))}">${esc(diagnosisDisplay(d))}</span>
-        <span class="allergy">${esc(d.allergy) || "NKDA"}</span>
+        <div class="f" style="flex:2">
+          <label>Diagnosis</label>
+          <span class="diag" title="${esc(diagnosisDisplay(d))}">${esc(diagnosisDisplay(d))}</span>
+        </div>
+        <div class="f" style="flex:0 0 auto; min-width:120px">
+          <label>Allergy</label>
+          <span class="allergy">${esc(d.allergy) || "NKDA"}</span>
+        </div>
       </div>
       <div class="frow">
         <div class="f" style="flex:2"><label>Findings</label><div class="v" style="font-size:13px">${esc(d.findings) || "—"}</div></div>
