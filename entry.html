@@ -478,8 +478,18 @@ async function writeRoom(room, data) {
   }
 }
 
+// True while the nurse has a text field focused anywhere in the form - a
+// poll landing mid-keystroke must not blow away the input she's typing in.
+function isEditingNow() {
+  const el = document.activeElement;
+  if (!el) return false;
+  const tag = el.tagName;
+  if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") return false;
+  const root = document.getElementById("app");
+  return !!(root && root.contains(el));
+}
 async function pollData() {
-  if (!syncConfigured) { render(); return; }
+  if (!syncConfigured) { if (!isEditingNow()) render(); return; }
   try {
     const res = await fetch(DATA_ENDPOINT, { method: "POST" });
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -496,7 +506,11 @@ async function pollData() {
     console.error("rooms poll failed", e);
     syncOk = false;
   }
-  render();
+  // The data merge above already happened (and already skipped any room
+  // with unsaved edits via dirtyRooms) - but if the nurse is actively typing
+  // right now, defer the visual re-render so her cursor/focus isn't lost;
+  // the next poll (or her next action) will pick the render back up.
+  if (!isEditingNow()) render();
 }
 
 // ---------- clock ----------
