@@ -326,6 +326,14 @@ function saveLocal() {
 
 let byRoom = loadLocal();
 const dirtyRooms = new Set(); // rooms with unsaved local edits - don't let a poll clobber them
+// Which rooms THIS browser currently has open in the editable form, as opposed
+// to the compact locked/summary card. This is deliberately local-only and never
+// touched by pollData() - it used to be driven by byRoom[room].locked, which a
+// poll landing right after Save (now every 3s, so much more likely) could reset
+// before the Excel round-trip had actually finished, flipping Save back to
+// showing Save+Discharge instead of Edit+Discharge. Admit/Edit add a room here;
+// Save removes it; nothing else ever changes it.
+const openForEdit = new Set();
 let syncConfigured = !!(SAVE_ENDPOINT && DATA_ENDPOINT);
 let syncOk = false;
 let toast = null;
@@ -705,7 +713,7 @@ function entryHtml() {
     }
 
     currentEditRoom = room;
-    cards += d.locked ? lockedCardHtml(room, d) : editableCardHtml(room, d);
+    cards += openForEdit.has(room) ? editableCardHtml(room, d) : lockedCardHtml(room, d);
   });
 
   const syncNote = !syncConfigured ? "Offline mode — changes are saved on this device only" : (syncOk ? "" : "Sync issue — your last change may not have reached the shared file yet");
@@ -776,16 +784,19 @@ function admitRoom(room) {
   byRoom[room].laborStage = "Admit";
   byRoom[room].roomStatus = "occupied";
   byRoom[room].locked = false;
+  openForEdit.add(room);
   dirtyRooms.add(room);
   saveLocal();
   render();
 }
 function unlockRoom(room) {
   byRoom[room].locked = false;
+  openForEdit.add(room);
   render();
 }
 async function dischargeRoom(room) {
   byRoom[room] = { ...blankRoom(room), roomStatus: "cleaning" };
+  openForEdit.delete(room);
   dirtyRooms.delete(room);
   saveLocal();
   render();
@@ -799,6 +810,7 @@ async function dischargeRoom(room) {
 }
 async function markCleaned(room) {
   byRoom[room] = { ...blankRoom(room), roomStatus: "" };
+  openForEdit.delete(room);
   dirtyRooms.delete(room);
   saveLocal();
   render();
@@ -810,6 +822,7 @@ async function markCleaned(room) {
 }
 async function saveRoom(room) {
   byRoom[room].locked = true;
+  openForEdit.delete(room);
   dirtyRooms.delete(room);
   saveLocal();
   render();
