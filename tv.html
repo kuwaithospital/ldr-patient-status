@@ -135,22 +135,42 @@ function blankRoom(room) {
 // ---------- Excel row -> internal room object ----------
 // Must match the PatientStatus.xlsx "Rooms" table's column headers exactly
 // (see the deployment README for the full schema).
+//
+// Excel quirk: if a time column's cell format is General (not explicitly
+// "Text"), typing "16:05" gets auto-converted by Excel into a serial
+// fraction-of-a-day number (16:05 -> 0.6701388...), and that's what the
+// Get Rooms flow hands back - not the "HH:MM" string we wrote. normTime()
+// detects that fraction and converts it back to "HH:MM" for display;
+// a normal "HH:MM" string (or an empty cell) passes through unchanged.
+function normTime(v) {
+  if (v === null || v === undefined || v === "") return "";
+  const num = Number(v);
+  if (typeof v !== "string" || /^\d*\.\d+$/.test(v.trim())) {
+    if (!isNaN(num) && num >= 0 && num < 1) {
+      const totalMinutes = Math.round(num * 24 * 60);
+      const hh = String(Math.floor(totalMinutes / 60) % 24).padStart(2, "0");
+      const mm = String(totalMinutes % 60).padStart(2, "0");
+      return `${hh}:${mm}`;
+    }
+  }
+  return String(v);
+}
 function rowToRoom(row) {
   const b = (v) => v === true || v === "TRUE" || v === "true" || v === 1 || v === "1";
   return {
     room: String(row.Room ?? "").trim(),
     ipRoomNo: row.IPRoomNo || "", mrn: row.MRN || "", age: row.Age || "",
     gbs: row.GBS || "", bloodType: row.BloodType || "",
-    admissionDate: row.AdmissionDate || "", admissionTime: row.AdmissionTime || "",
+    admissionDate: row.AdmissionDate || "", admissionTime: normTime(row.AdmissionTime),
     diagnosisText: row.DiagnosisText || "",
     diagnosisFlags: row.DiagnosisFlags ? String(row.DiagnosisFlags).split(",").map((s) => s.trim()).filter(Boolean) : [],
     fallRisk: row.FallRisk || "", allergy: row.Allergy || "",
     obsDoctor: row.ObsDoctor || "", visitingDoctorName: row.VisitingDoctorName || "", nurse: row.Nurse || "",
     findings: row.Findings || "",
-    anesthesiaDoctor: row.AnesthesiaDoctor || "", epiduralTime: row.EpiduralTime || "",
+    anesthesiaDoctor: row.AnesthesiaDoctor || "", epiduralTime: normTime(row.EpiduralTime),
     remarks: row.Remarks || "",
     babySex: row.BabySex || "", babyHidden: b(row.BabyHidden),
-    babyBornDate: row.BabyBornDate || "", babyBornTime: row.BabyBornTime || "",
+    babyBornDate: row.BabyBornDate || "", babyBornTime: normTime(row.BabyBornTime),
     laborStage: row.LaborStage || "", roomStatus: row.RoomStatus || "", locked: b(row.Locked),
   };
 }

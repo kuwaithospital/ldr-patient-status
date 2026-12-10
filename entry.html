@@ -72,6 +72,14 @@
   .entry-root .timepick select.cell { width: auto; flex: 1; }
   .entry-root .timepick span { color: #9aabbb; font-weight: 700; }
 
+  /* Date field: a real native calendar-month picker, but the only text the
+     nurse ever sees is our own DD/MM/YYYY label - the native input sits on
+     top, fully transparent, so clicking anywhere opens its calendar popup. */
+  .entry-root .datewrap { position: relative; display: block; width: 100%; min-height: 20px; }
+  .entry-root .datewrap input[type="date"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: none; padding: 0; margin: 0; }
+  .entry-root .datewrap .date-label { font-size: 14px; color: #1e293b; font-weight: 600; pointer-events: none; display: block; }
+  .entry-root .datewrap .date-label.placeholder { color: #9aabbb; font-weight: 500; }
+
   .entry-root .chiprow { display: flex; gap: 6px; }
   .entry-root .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; border: 1.5px solid #d8dde3; border-radius: 999px; padding: 3px 9px; background: #fff; color: #6b7280; cursor: pointer; }
   .entry-root .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
@@ -164,22 +172,42 @@ function blankRoom(room) {
 // ---------- Excel row <-> internal room object ----------
 // Must match the PatientStatus.xlsx "Rooms" table's column headers exactly
 // (see the deployment README for the full schema).
+//
+// Excel quirk: if a time column's cell format is General (not explicitly
+// "Text"), typing "16:05" gets auto-converted by Excel into a serial
+// fraction-of-a-day number (16:05 -> 0.6701388...), and that's what the
+// Get Rooms flow hands back - not the "HH:MM" string we wrote. normTime()
+// detects that fraction and converts it back to "HH:MM" for display;
+// a normal "HH:MM" string (or an empty cell) passes through unchanged.
+function normTime(v) {
+  if (v === null || v === undefined || v === "") return "";
+  const num = Number(v);
+  if (typeof v !== "string" || /^\d*\.\d+$/.test(v.trim())) {
+    if (!isNaN(num) && num >= 0 && num < 1) {
+      const totalMinutes = Math.round(num * 24 * 60);
+      const hh = String(Math.floor(totalMinutes / 60) % 24).padStart(2, "0");
+      const mm = String(totalMinutes % 60).padStart(2, "0");
+      return `${hh}:${mm}`;
+    }
+  }
+  return String(v);
+}
 function rowToRoom(row) {
   const b = (v) => v === true || v === "TRUE" || v === "true" || v === 1 || v === "1";
   return {
     room: String(row.Room ?? "").trim(),
     ipRoomNo: row.IPRoomNo || "", mrn: row.MRN || "", age: row.Age || "",
     gbs: row.GBS || "", bloodType: row.BloodType || "",
-    admissionDate: row.AdmissionDate || "", admissionTime: row.AdmissionTime || "",
+    admissionDate: row.AdmissionDate || "", admissionTime: normTime(row.AdmissionTime),
     diagnosisText: row.DiagnosisText || "",
     diagnosisFlags: row.DiagnosisFlags ? String(row.DiagnosisFlags).split(",").map((s) => s.trim()).filter(Boolean) : [],
     fallRisk: row.FallRisk || "", allergy: row.Allergy || "",
     obsDoctor: row.ObsDoctor || "", visitingDoctorName: row.VisitingDoctorName || "", nurse: row.Nurse || "",
     findings: row.Findings || "",
-    anesthesiaDoctor: row.AnesthesiaDoctor || "", epiduralTime: row.EpiduralTime || "",
+    anesthesiaDoctor: row.AnesthesiaDoctor || "", epiduralTime: normTime(row.EpiduralTime),
     remarks: row.Remarks || "",
     babySex: row.BabySex || "", babyHidden: b(row.BabyHidden),
-    babyBornDate: row.BabyBornDate || "", babyBornTime: row.BabyBornTime || "",
+    babyBornDate: row.BabyBornDate || "", babyBornTime: normTime(row.BabyBornTime),
     laborStage: row.LaborStage || "", roomStatus: row.RoomStatus || "", locked: b(row.Locked),
   };
 }
@@ -258,25 +286,18 @@ function timePickerHtml(room, field, value) {
     <select class="cell" onchange="setTimePart('${room}','${field}','m',this.value)"><option value="">MM</option>${mOpts}</select>
   </div>`;
 }
-// Native <input type="date"> renders in whatever format the browser's OS
-// locale uses (often MM/DD/YYYY on US-locale machines), which isn't
-// reliable for a hospital form. These three dropdowns always store and
-// show DD / MM / YYYY regardless of the device's locale.
+// Native <input type="date"> opens the browser's real calendar-month
+// popup (which is what we want), but its own on-screen text follows the
+// device's OS locale (often MM/DD/YYYY on a US-locale machine). So the
+// input is made fully transparent and stacked on top of a plain text
+// label that we format ourselves with fmtDMY() - always DD/MM/YYYY,
+// regardless of locale - while the native input still supplies the
+// calendar UI and keeps the stored value as ISO yyyy-mm-dd underneath.
 function datePickerHtml(room, field, value) {
-  const [y, m, d] = String(value || "").split("-");
-  let dOpts = "";
-  for (let i = 1; i <= 31; i++) { const dd = String(i).padStart(2, "0"); dOpts += `<option value="${dd}" ${d === dd ? "selected" : ""}>${dd}</option>`; }
-  let mOpts = "";
-  for (let i = 1; i <= 12; i++) { const mm = String(i).padStart(2, "0"); mOpts += `<option value="${mm}" ${m === mm ? "selected" : ""}>${mm}</option>`; }
-  const curYear = new Date().getFullYear();
-  let yOpts = "";
-  for (let yy = curYear - 2; yy <= curYear + 1; yy++) { yOpts += `<option value="${yy}" ${String(yy) === y ? "selected" : ""}>${yy}</option>`; }
-  return `<div class="timepick">
-    <select class="cell" onchange="setDatePart('${room}','${field}','d',this.value)"><option value="">DD</option>${dOpts}</select>
-    <span>/</span>
-    <select class="cell" onchange="setDatePart('${room}','${field}','m',this.value)"><option value="">MM</option>${mOpts}</select>
-    <span>/</span>
-    <select class="cell" onchange="setDatePart('${room}','${field}','y',this.value)"><option value="">YYYY</option>${yOpts}</select>
+  const label = value ? fmtDMY(value) : "DD/MM/YYYY";
+  return `<div class="datewrap">
+    <span class="date-label ${value ? "" : "placeholder"}">${esc(label)}</span>
+    <input type="date" value="${esc(value)}" onchange="setField('${room}','${field}',this.value)" />
   </div>`;
 }
 
@@ -577,18 +598,6 @@ function setTimePart(room, field, part, val) {
   let h = cur[0] || "", m = cur[1] || "";
   if (part === "h") h = val; else m = val;
   byRoom[room][field] = (h || m) ? `${h || "00"}:${m || "00"}` : "";
-  dirtyRooms.add(room);
-  saveLocal();
-}
-// Internal storage stays ISO yyyy-mm-dd (same as native <input type="date">
-// would have produced) so fmtDMY(), the Excel round-trip and everything
-// downstream keeps working unchanged - only the on-screen entry widget
-// is DD/MM/YYYY dropdowns instead of the browser's native picker.
-function setDatePart(room, field, part, val) {
-  const cur = String(byRoom[room][field] || "").split("-");
-  let y = cur[0] || "", m = cur[1] || "", d = cur[2] || "";
-  if (part === "y") y = val; else if (part === "m") m = val; else d = val;
-  byRoom[room][field] = (y && m && d) ? `${y}-${m}-${d}` : "";
   dirtyRooms.add(room);
   saveLocal();
 }
