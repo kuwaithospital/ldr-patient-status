@@ -444,7 +444,7 @@ function doctorNurseDisplay(d) {
 }
 function epiduralDisplay(d) {
   if (!d.anesthesiaDoctor && !d.epiduralTime) return "Not placed";
-  return [d.anesthesiaDoctor, d.epiduralTime].filter(Boolean).join(" @ ");
+  return [d.anesthesiaDoctor, d.epiduralTime].filter(Boolean).join(", ");
 }
 function admissionDisplay(d) {
   if (!d.admissionDate && !d.admissionTime) return "—";
