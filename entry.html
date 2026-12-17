@@ -473,6 +473,28 @@ function babyDisplay(d) {
   if (!sex && !d.babyBornDate && !d.babyBornTime) return "";
   return [sex, d.babyBornDate && `Born ${fmtDMY(d.babyBornDate)}`, d.babyBornTime].filter(Boolean).join(", ");
 }
+// Same text as babyDisplay(), but as HTML with "Boy" in blue and "Girl" in
+// pink (matching the BABY_COLOR chip colors) so the two are easy to tell
+// apart at a glance, especially for twins shown side by side.
+function sexSpan(v) {
+  const label = sexLabel(v);
+  if (!label) return "";
+  return `<span style="color:${BABY_COLOR[v].fg};font-weight:800">${label}</span>`;
+}
+function babyDisplayHtml(d) {
+  if (d.babyHidden) return "";
+  if (d.isTwins) {
+    if (!d.babySex && !d.babySex2 && !d.babyBornTime && !d.babyBornTime2) return "";
+    const b1 = [sexSpan(d.babySex) || "?", esc(d.babyBornTime)].filter(Boolean).join(" ");
+    const b2 = [sexSpan(d.babySex2) || "?", esc(d.babyBornTime2)].filter(Boolean).join(" ");
+    const parts = [`Twins: ${b1}`, b2];
+    const dateStr = d.babyBornDate ? `Born ${esc(fmtDMY(d.babyBornDate))}` : "";
+    return [parts.join(" & "), dateStr].filter(Boolean).join(", ");
+  }
+  const sex = sexSpan(d.babySex);
+  if (!sex && !d.babyBornDate && !d.babyBornTime) return "";
+  return [sex, d.babyBornDate && `Born ${esc(fmtDMY(d.babyBornDate))}`, esc(d.babyBornTime)].filter(Boolean).join(", ");
+}
 
 // ---------- sync wiring ----------
 // Writes only happen on explicit actions (Save / Discharge / Mark Cleaned),
@@ -515,6 +537,7 @@ async function pollData() {
     rows.forEach((row) => {
       const room = String(row.Room ?? "").trim();
       if (!ROOMS.includes(room) || dirtyRooms.has(room)) return;
+      if (recentlySaved[room] && Date.now() - recentlySaved[room] < SAVE_GRACE_MS) return;
       byRoom[room] = rowToRoom(row);
     });
     syncOk = true;
@@ -599,7 +622,7 @@ function babyFieldHtml(room, d) {
 
 function lockedCardHtml(room, d) {
   const babyRow = (!d.babyHidden && babyDisplay(d)) ? `
-    <div class="ro-row"><div class="ro-cell" style="flex:3"><label>Baby / Delivery</label><div class="ro-v">${esc(babyDisplay(d))}</div></div></div>` : "";
+    <div class="ro-row"><div class="ro-cell" style="flex:3"><label>Baby / Delivery</label><div class="ro-v">${babyDisplayHtml(d)}</div></div></div>` : "";
   return `<div class="card">
     <div class="card-hd">
       <div><div class="room-num">${room}<span class="tag tag-occ">OCCUPIED</span></div>${d.ipRoomNo ? `<div class="room-sub">IP ROOM ${esc(d.ipRoomNo)}</div>` : ""}</div>
@@ -825,13 +848,25 @@ function unlockRoom(room) {
   openForEdit.add(room);
   render();
 }
+// How long after a successful save/discharge/clean we keep trusting our own
+// local copy of a room over whatever the next poll(s) bring back, instead of
+// clearing dirtyRooms the instant the button is clicked. The Save Room flow's
+// "Update a row" can return success a beat before the Get Rooms flow's read of
+// the same table reflects it (Excel/Graph read-after-write lag), and polling
+// runs every POLL_INTERVAL_MS regardless - without this grace period a poll
+// landing in that gap overwrites the just-saved room with the pre-save data,
+// which is exactly the "saved, but tv/entry shows no change" symptom.
+const SAVE_GRACE_MS = 8000;
+const recentlySaved = {}; // room -> Date.now() of its last successful write
+
 async function dischargeRoom(room) {
   byRoom[room] = { ...blankRoom(room), roomStatus: "cleaning" };
   openForEdit.delete(room);
-  dirtyRooms.delete(room);
+  dirtyRooms.add(room);
   saveLocal();
   render();
   const result = await writeRoom(room, byRoom[room]);
+  if (result.ok) { dirtyRooms.delete(room); recentlySaved[room] = Date.now(); }
   showToast(
     result.ok
       ? `Room ${room} discharged — housekeeping notified for cleaning`
@@ -842,10 +877,11 @@ async function dischargeRoom(room) {
 async function markCleaned(room) {
   byRoom[room] = { ...blankRoom(room), roomStatus: "" };
   openForEdit.delete(room);
-  dirtyRooms.delete(room);
+  dirtyRooms.add(room);
   saveLocal();
   render();
   const result = await writeRoom(room, byRoom[room]);
+  if (result.ok) { dirtyRooms.delete(room); recentlySaved[room] = Date.now(); }
   showToast(
     result.ok ? `Room ${room} marked clean — ready for admission` : `Saved locally, but the shared file couldn't be reached`,
     !result.ok
@@ -854,11 +890,11 @@ async function markCleaned(room) {
 async function saveRoom(room) {
   byRoom[room].locked = true;
   openForEdit.delete(room);
-  dirtyRooms.delete(room);
   saveLocal();
   render();
   const el = document.getElementById("entry-status");
   const result = await writeRoom(room, byRoom[room]);
+  if (result.ok) { dirtyRooms.delete(room); recentlySaved[room] = Date.now(); }
   if (el) {
     el.innerHTML = result.ok
       ? `<div class="status-line status-ok">Room ${room} saved ✓${syncConfigured ? " — now live on the TV board" : " (offline mode — this device only)"}</div>`

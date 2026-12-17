@@ -285,6 +285,28 @@ function babyDisplay(d) {
   if (!sex && !d.babyBornDate && !d.babyBornTime) return "";
   return [sex, d.babyBornDate && `Born ${fmtDMY(d.babyBornDate)}`, d.babyBornTime].filter(Boolean).join(", ");
 }
+// Same text as babyDisplay(), but as HTML with "Boy" in blue and "Girl" in
+// pink (matching the BABY_COLOR chip colors) so the two are easy to tell
+// apart at a glance, especially for twins shown side by side.
+function sexSpan(v) {
+  const label = sexLabel(v);
+  if (!label) return "";
+  return `<span style="color:${BABY_COLOR[v].fg};font-weight:800">${label}</span>`;
+}
+function babyDisplayHtml(d) {
+  if (d.babyHidden) return "";
+  if (d.isTwins) {
+    if (!d.babySex && !d.babySex2 && !d.babyBornTime && !d.babyBornTime2) return "";
+    const b1 = [sexSpan(d.babySex) || "?", esc(d.babyBornTime)].filter(Boolean).join(" ");
+    const b2 = [sexSpan(d.babySex2) || "?", esc(d.babyBornTime2)].filter(Boolean).join(" ");
+    const parts = [`Twins: ${b1}`, b2];
+    const dateStr = d.babyBornDate ? `Born ${esc(fmtDMY(d.babyBornDate))}` : "";
+    return [parts.join(" & "), dateStr].filter(Boolean).join(", ");
+  }
+  const sex = sexSpan(d.babySex);
+  if (!sex && !d.babyBornDate && !d.babyBornTime) return "";
+  return [sex, d.babyBornDate && `Born ${esc(fmtDMY(d.babyBornDate))}`, esc(d.babyBornTime)].filter(Boolean).join(", ");
+}
 
 // ---------- sync wiring ----------
 async function pollData() {
@@ -398,11 +420,11 @@ function tvHtml() {
         <div class="f" style="flex:2"><label>Findings</label><div class="v" style="font-size:13px">${esc(d.findings) || "—"}</div></div>
         <div class="f"><label>Epidural</label><div class="v" style="font-size:13px">${esc(epiduralDisplay(d))}</div></div>
       </div>
-      ${baby ? `<div class="babypill" style="${babyCfg ? `background:${babyCfg.bg};color:${babyCfg.fg}` : ""}">${
+      ${baby ? `<div class="babypill">${
         d.isTwins
           ? `<span class="dot" style="background:${babyCfg ? babyCfg.dot : "#94a3b8"}"></span><span class="dot" style="background:${babyCfg2 ? babyCfg2.dot : "#94a3b8"}"></span><span class="babypill-label">BABY</span>`
           : (babyCfg ? `<span class="dot" style="background:${babyCfg.dot}"></span>` : "") + `<span class="babypill-label">BABY</span>`
-      }<span>${esc(baby)}</span></div>` : ""}
+      }<span>${babyDisplayHtml(d)}</span></div>` : ""}
       <div class="foot">
         <div class="avatar">${initials}</div>
         <div>
