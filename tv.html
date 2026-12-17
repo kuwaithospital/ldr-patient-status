@@ -141,7 +141,7 @@ function blankRoom(room) {
     findings: "",
     anesthesiaDoctor: "", epiduralTime: "",
     remarks: "",
-    babySex: "", babyHidden: false, babyBornDate: "", babyBornTime: "",
+    babySex: "", babySex2: "", isTwins: false, babyHidden: false, babyBornDate: "", babyBornTime: "",
     laborStage: "", roomStatus: "", locked: false,
   };
 }
@@ -208,7 +208,7 @@ function rowToRoom(row) {
     findings: row.Findings || "",
     anesthesiaDoctor: row.AnesthesiaDoctor || "", epiduralTime: normTime(row.EpiduralTime),
     remarks: row.Remarks || "",
-    babySex: row.BabySex || "", babyHidden: b(row.BabyHidden),
+    babySex: row.BabySex || "", babySex2: row.BabySex2 || "", isTwins: b(row.IsTwins), babyHidden: b(row.BabyHidden),
     babyBornDate: normDate(row.BabyBornDate), babyBornTime: normTime(row.BabyBornTime),
     laborStage: row.LaborStage || "", roomStatus: row.RoomStatus || "", locked: b(row.Locked),
   };
@@ -270,9 +270,17 @@ function admissionDisplay(d) {
   if (!d.admissionDate && !d.admissionTime) return "—";
   return [fmtDMY(d.admissionDate), d.admissionTime].filter(Boolean).join("  ");
 }
+function sexLabel(v) { return v === "M" ? "Boy" : v === "F" ? "Girl" : ""; }
 function babyDisplay(d) {
   if (d.babyHidden) return "";
-  const sex = d.babySex === "M" ? "Boy" : d.babySex === "F" ? "Girl" : "";
+  let sex;
+  if (d.isTwins) {
+    const s1 = sexLabel(d.babySex) || "?";
+    const s2 = sexLabel(d.babySex2) || "?";
+    sex = (d.babySex || d.babySex2) ? `Twins: ${s1} & ${s2}` : "";
+  } else {
+    sex = sexLabel(d.babySex);
+  }
   if (!sex && !d.babyBornDate && !d.babyBornTime) return "";
   return [sex, d.babyBornDate && `Born ${fmtDMY(d.babyBornDate)}`, d.babyBornTime].filter(Boolean).join(", ");
 }
@@ -356,6 +364,7 @@ function tvHtml() {
     const accent = RISK_DOT[riskKey];
     const badge = RISK_BADGE[riskKey];
     const babyCfg = BABY_COLOR[d.babySex];
+    const babyCfg2 = BABY_COLOR[d.babySex2];
     const baby = babyDisplay(d);
     const initials = String(d.nurse || d.obsDoctor || "").replace(/^RN |^DR\./, "").trim().split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase() || "—";
 
@@ -388,7 +397,11 @@ function tvHtml() {
         <div class="f" style="flex:2"><label>Findings</label><div class="v" style="font-size:13px">${esc(d.findings) || "—"}</div></div>
         <div class="f"><label>Epidural</label><div class="v" style="font-size:13px">${esc(epiduralDisplay(d))}</div></div>
       </div>
-      ${baby ? `<div class="babypill" style="${babyCfg ? `background:${babyCfg.bg};color:${babyCfg.fg}` : ""}">${babyCfg ? `<span class="dot" style="background:${babyCfg.dot}"></span>` : ""}<span class="babypill-label">BABY</span><span>${esc(baby)}</span></div>` : ""}
+      ${baby ? `<div class="babypill" style="${babyCfg ? `background:${babyCfg.bg};color:${babyCfg.fg}` : ""}">${
+        d.isTwins
+          ? `<span class="dot" style="background:${babyCfg ? babyCfg.dot : "#94a3b8"}"></span><span class="dot" style="background:${babyCfg2 ? babyCfg2.dot : "#94a3b8"}"></span><span class="babypill-label">BABY</span>`
+          : (babyCfg ? `<span class="dot" style="background:${babyCfg.dot}"></span>` : "") + `<span class="babypill-label">BABY</span>`
+      }<span>${esc(baby)}</span></div>` : ""}
       <div class="foot">
         <div class="avatar">${initials}</div>
         <div>

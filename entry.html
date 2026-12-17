@@ -211,7 +211,7 @@ function blankRoom(room) {
     findings: "",
     anesthesiaDoctor: "", epiduralTime: "",
     remarks: "",
-    babySex: "", babyHidden: false, babyBornDate: "", babyBornTime: "",
+    babySex: "", babySex2: "", isTwins: false, babyHidden: false, babyBornDate: "", babyBornTime: "",
     laborStage: "", roomStatus: "", locked: false,
   };
 }
@@ -278,7 +278,7 @@ function rowToRoom(row) {
     findings: row.Findings || "",
     anesthesiaDoctor: row.AnesthesiaDoctor || "", epiduralTime: normTime(row.EpiduralTime),
     remarks: row.Remarks || "",
-    babySex: row.BabySex || "", babyHidden: b(row.BabyHidden),
+    babySex: row.BabySex || "", babySex2: row.BabySex2 || "", isTwins: b(row.IsTwins), babyHidden: b(row.BabyHidden),
     babyBornDate: normDate(row.BabyBornDate), babyBornTime: normTime(row.BabyBornTime),
     laborStage: row.LaborStage || "", roomStatus: row.RoomStatus || "", locked: b(row.Locked),
   };
@@ -294,7 +294,7 @@ function roomToRow(d) {
     Findings: d.findings || "",
     AnesthesiaDoctor: d.anesthesiaDoctor || "", EpiduralTime: d.epiduralTime || "",
     Remarks: d.remarks || "",
-    BabySex: d.babySex || "", BabyHidden: !!d.babyHidden,
+    BabySex: d.babySex || "", BabySex2: d.babySex2 || "", IsTwins: !!d.isTwins, BabyHidden: !!d.babyHidden,
     BabyBornDate: d.babyBornDate || "", BabyBornTime: d.babyBornTime || "",
     LaborStage: d.laborStage || "", RoomStatus: d.roomStatus || "", Locked: !!d.locked,
   };
@@ -458,9 +458,17 @@ function admissionDisplay(d) {
   if (!d.admissionDate && !d.admissionTime) return "—";
   return [fmtDMY(d.admissionDate), d.admissionTime].filter(Boolean).join("  ");
 }
+function sexLabel(v) { return v === "M" ? "Boy" : v === "F" ? "Girl" : ""; }
 function babyDisplay(d) {
   if (d.babyHidden) return "";
-  const sex = d.babySex === "M" ? "Boy" : d.babySex === "F" ? "Girl" : "";
+  let sex;
+  if (d.isTwins) {
+    const s1 = sexLabel(d.babySex) || "?";
+    const s2 = sexLabel(d.babySex2) || "?";
+    sex = (d.babySex || d.babySex2) ? `Twins: ${s1} & ${s2}` : "";
+  } else {
+    sex = sexLabel(d.babySex);
+  }
   if (!sex && !d.babyBornDate && !d.babyBornTime) return "";
   return [sex, d.babyBornDate && `Born ${fmtDMY(d.babyBornDate)}`, d.babyBornTime].filter(Boolean).join(", ");
 }
@@ -556,18 +564,25 @@ function diagnosisFlagsHtml(room, flags) {
 }
 
 function babyFieldHtml(room, d) {
-  const chip = (g, label) => {
+  const chip = (g, label, which) => {
     const cfg = BABY_COLOR[g];
-    const active = d.babySex === g;
-    return `<div class="chip" style="${active ? `background:${cfg.bg};color:${cfg.fg};border-color:${cfg.dot}` : ""}" onclick="setBabySex('${room}','${g}')">
+    const current = which === 2 ? d.babySex2 : d.babySex;
+    const active = current === g;
+    return `<div class="chip" style="${active ? `background:${cfg.bg};color:${cfg.fg};border-color:${cfg.dot}` : ""}" onclick="setBabySex('${room}','${g}',${which})">
       <span class="dot" style="background:${cfg.dot}"></span>${label}
     </div>`;
   };
-  return `
-    <div class="frow" style="align-items:center">
-      <div class="chiprow">${chip("M", "Boy")}${chip("F", "Girl")}</div>
+  const baby1Row = `<div class="frow" style="align-items:center">
+      <div class="chiprow">${chip("M", "Boy", 1)}${chip("F", "Girl", 1)}</div>
+      <label class="hidewrap"><input type="checkbox" ${d.isTwins ? "checked" : ""} onchange="toggleTwins('${room}', this.checked)" /> Twins</label>
       <label class="hidewrap"><input type="checkbox" ${d.babyHidden ? "checked" : ""} onchange="toggleBabyHidden('${room}', this.checked)" /> Hide</label>
-    </div>
+    </div>`;
+  const baby2Row = d.isTwins ? `<div class="frow" style="align-items:center;margin-top:4px">
+      <div class="chiprow">${chip("M", "Boy", 2)}${chip("F", "Girl", 2)}</div>
+    </div>` : "";
+  return `
+    ${baby1Row}
+    ${baby2Row}
     <div class="frow" style="margin-top:4px">
       <div class="f"><label>Born Date (DD/MM/YYYY)</label>${datePickerHtml(room, "babyBornDate", d.babyBornDate)}</div>
       <div class="f"><label>Born Time (24h)</label>${timePickerHtml(room, "babyBornTime", d.babyBornTime)}</div>
@@ -768,8 +783,16 @@ function setStage(room, stage) {
   saveLocal();
   render();
 }
-function setBabySex(room, sex) {
-  byRoom[room].babySex = byRoom[room].babySex === sex ? "" : sex;
+function setBabySex(room, sex, which) {
+  const field = which === 2 ? "babySex2" : "babySex";
+  byRoom[room][field] = byRoom[room][field] === sex ? "" : sex;
+  dirtyRooms.add(room);
+  saveLocal();
+  render();
+}
+function toggleTwins(room, checked) {
+  byRoom[room].isTwins = checked;
+  if (!checked) byRoom[room].babySex2 = "";
   dirtyRooms.add(room);
   saveLocal();
   render();
