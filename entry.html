@@ -265,7 +265,11 @@ function normDate(v) {
   return s;
 }
 function rowToRoom(row) {
-  const b = (v) => v === true || v === "TRUE" || v === "true" || v === 1 || v === "1";
+  // Excel/Graph can hand this back as the boolean true, or as a string in
+  // any case ("TRUE", "True", "true") depending on how the cell was typed -
+  // compare case-insensitively so a stray "True" doesn't silently read as
+  // false on the next poll (that mismatch was the twins-revert bug).
+  const b = (v) => v === true || v === 1 || v === "1" || String(v).trim().toUpperCase() === "TRUE";
   return {
     room: String(row.Room ?? "").trim(),
     ipRoomNo: row.IPRoomNo || "", mrn: row.MRN || "", age: row.Age || "",
